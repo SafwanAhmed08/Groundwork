@@ -244,11 +244,57 @@ def git_show_file(ctx: Ctx, ref: str, path: str) -> str:
 
 
 def _check_editable(ctx: TurnContext, rel: str) -> str | None:
+    if not ctx.allow_edits:
+        return "Not allowed: this turn is read-only."
     hit = _protected(ctx, rel)
     if hit:
         ctx.refused.append(rel)
         return f"Not allowed: the user asked not to change {hit}. Report the problem there instead of editing it."
     return None
+
+
+@function_tool(strict_mode=False)
+def restore_file(ctx: Ctx, path: str, ref: str) -> str:
+    """Restore one existing historical file byte-for-byte from a Git commit, including trailing whitespace.
+
+    First inspect history and diffs: use only when ALL changes to this file since ref should be undone.
+    For a partial undo within a file, use edit_file and verify the diff instead. Never restore a whole project.
+    This does not change Git's index or any other file. Run git_diff afterward to verify the remaining changes.
+
+    Args:
+        path: File path relative to the project root.
+        ref: Explicit commit to restore from, e.g. HEAD~1 (the state before the unwanted change).
+    """
+    try:
+        full, rel = _resolve(ctx.context, path)
+        if (msg := _check_editable(ctx.context, rel)):
+            return msg
+        if full.suffix.lower() in DATA_SUFFIXES and not ctx.context.destructive_confirmed:
+            return f"{rel} holds data. Restoring it could lose information. Ask the user first."
+        commit = subprocess.run(
+            ["git", "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}"],
+            cwd=ctx.context.workspace, capture_output=True, check=True, timeout=30,
+        ).stdout.decode("ascii").strip()
+        entry = subprocess.run(
+            ["git", "ls-tree", "-z", commit, "--", rel],
+            cwd=ctx.context.workspace, capture_output=True, check=True, timeout=30,
+        ).stdout
+        mode = entry.split(b" ", 1)[0]
+        if mode not in (b"100644", b"100755"):
+            return f"Cannot restore {rel}: no regular file at {ref}. Inspect history; use delete_file for a newly added file."
+        content = subprocess.run(
+            ["git", "show", f"{commit}:{rel}"], cwd=ctx.context.workspace,
+            capture_output=True, check=True, timeout=30,
+        ).stdout
+        full.parent.mkdir(parents=True, exist_ok=True)
+        full.write_bytes(content)
+        ctx.context.note_change(rel)
+        full.chmod(0o755 if mode == b"100755" else 0o644)
+        if full.read_bytes() != content:
+            return f"Restoration verification failed for {rel}. Inspect the diff before reporting success."
+        return f"Restored {rel} byte-for-byte from {commit}, including file mode. Check git_diff to verify what remains."
+    except (ValueError, OSError, subprocess.SubprocessError) as exc:
+        return f"Cannot restore {path}: {exc}"
 
 
 @function_tool(strict_mode=False)
@@ -325,7 +371,7 @@ def delete_file(ctx: Ctx, path: str) -> str:
 
 
 READ_TOOLS = [list_files, read_file, search_code, run_tests, git_diff, git_log, git_show_file]
-EDIT_TOOLS = [edit_file, write_file, delete_file]
+EDIT_TOOLS = [edit_file, write_file, delete_file, restore_file]
 
 
 def build_tools(allow_edits: bool) -> list:

@@ -29,7 +29,7 @@ from .mayor import civic_note
 from .fixer import build_fixer, history_input
 from .llm import Models
 from .persona import Reading, fallback, read_persona, update_profile
-from .reviewer import review
+from .reviewer import reply_is_complete, review, unverified_claim
 from .state import State
 from .tools import TurnContext
 from .tutor import build_walkthrough
@@ -62,7 +62,28 @@ async def _turn(settings: Settings, state: State, message: str, ctx: TurnContext
     from agents import Runner
 
     result = await Runner.run(fixer, history_input(history, message), context=ctx, max_turns=60)
-    return str(result.final_output or "").strip()
+    reply = str(result.final_output or "").strip()
+    needs_tools = reading.intent in {"fix", "add_test", "undo", "explain", "hints", "review_attempt"}
+    used_tools = any(item.type == "tool_call_output_item" for item in result.new_items)
+    problems = []
+    if needs_tools and not used_tools:
+        problems.append("No tools ran this turn. Inspect the actual current files before answering or claiming work.")
+    if unverified_claim(reply, ctx):
+        problems.append("Your success claim has no passing test run this turn. Do the requested work and verify it, or report the limitation honestly.")
+    if not reply_is_complete(reply):
+        problems.append("Your reply ended mid-sentence or inside code. Write a complete, concise answer.")
+    if problems:
+        continuation = result.to_input_list()
+        continuation.append({"role": "user", "content": (
+            "Before finishing this turn: " + " ".join(problems)
+            + " Earlier conversation notes describe earlier turns, not actions you performed now."
+        )})
+        result = await Runner.run(fixer, continuation, context=ctx, max_turns=30)
+        reply = str(result.final_output or "").strip()
+        used_tools = used_tools or any(item.type == "tool_call_output_item" for item in result.new_items)
+        if (needs_tools and not used_tools) or not reply_is_complete(reply) or unverified_claim(reply, ctx):
+            return _honest_partial(ctx, "I couldn't verify a complete answer to this request.")
+    return reply
 
 
 def _honest_partial(ctx: TurnContext, why: str) -> str:

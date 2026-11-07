@@ -8,6 +8,8 @@ vendor/
 editor/node_modules/
 editor/dist/
 *.vsix
+.venv-old
+.idea
 .env
 .env.*
 !.env.example
