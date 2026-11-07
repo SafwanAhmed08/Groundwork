@@ -8,6 +8,8 @@ export type ToExt =
   | { type: 'send'; text: string; selection?: Anchor }
   | { type: 'stop' }
   | { type: 'openStep'; index: number }
+  /** Next (+1) / Back (-1) through the walkthrough */
+  | { type: 'stepBy'; delta: number }
   /** hover (open: false) highlights only if the file is visible; click (open: true) opens it */
   | { type: 'hoverAnchor'; anchor?: Anchor; open?: boolean }
   /** a file reference in a reply, e.g. "shop/orders.py" or "shop/orders.py:14" */

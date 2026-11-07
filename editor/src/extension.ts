@@ -30,6 +30,8 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
     vscode.commands.registerCommand('groundwork.openCity', () => CityPanel.show(ctx, hub, onMessage)),
     vscode.commands.registerCommand('groundwork.newSession', () => controller.handle({ type: 'newSession' })),
     vscode.commands.registerCommand('groundwork.stop', () => controller.handle({ type: 'stop' })),
+    vscode.commands.registerCommand('groundwork.nextStep', () => controller.handle({ type: 'stepBy', delta: 1 })),
+    vscode.commands.registerCommand('groundwork.prevStep', () => controller.handle({ type: 'stepBy', delta: -1 })),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration('groundwork')) controller.pushState();
     }),

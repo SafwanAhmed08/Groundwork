@@ -54,6 +54,14 @@
       {
         "command": "groundwork.stop",
         "title": "Groundwork: Stop the agent"
+      },
+      {
+        "command": "groundwork.nextStep",
+        "title": "Groundwork: Next step"
+      },
+      {
+        "command": "groundwork.prevStep",
+        "title": "Groundwork: Previous step"
       }
     ],
     "menus": {
@@ -71,6 +79,14 @@
         "key": "ctrl+alt+g",
         "mac": "cmd+alt+g",
         "when": "editorHasSelection"
+      },
+      {
+        "command": "groundwork.nextStep",
+        "key": "alt+]"
+      },
+      {
+        "command": "groundwork.prevStep",
+        "key": "alt+["
       }
     ],
     "configuration": {

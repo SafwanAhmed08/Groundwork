@@ -12,7 +12,7 @@ const send = (m: ToExt) => vscode.postMessage(m);
 let session: Session | undefined;
 let meta: Meta = { agentFound: true, agentPath: '' };
 let moodTimer: ReturnType<typeof setTimeout> | undefined;
-const saved = (vscode.getState() as { draft?: string } | undefined) ?? {};
+const saved = (vscode.getState() as { draft?: string; personaOpen?: boolean } | undefined) ?? {};
 
 const PERSONA: Record<string, string> = { beginner: 'Beginner', engineer: 'Engineer', vibe_coder: 'Vibe coder' };
 
@@ -41,7 +41,7 @@ app.innerHTML = `
 
 const input = document.getElementById('input') as HTMLTextAreaElement;
 input.value = saved.draft ?? '';
-input.addEventListener('input', () => vscode.setState({ draft: input.value }));
+input.addEventListener('input', () => vscode.setState({ ...saved, draft: input.value }));
 input.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault();
@@ -54,7 +54,8 @@ function submit(): void {
   if (!text || session?.busy) return;
   send({ type: 'send', text });
   input.value = '';
-  vscode.setState({ draft: '' });
+  input.placeholder = 'Ask about the code, or describe a bug…';
+  vscode.setState({ ...saved, draft: '' });
 }
 
 function setMood(mood: BuddyMood): void {
@@ -89,29 +90,44 @@ function personaCard(s: Session): string {
   if (!p.persona) return '';
   const notes = (p.notes ?? []).slice(-3);
   const limits = p.off_limits?.length ? `<div class="limits">Off-limits: ${p.off_limits.map((x) => `<code>${esc(x)}</code>`).join(' ')}</div>` : '';
-  return `<section class="card persona">
-    <div class="lbl">How I think you learn</div>
-    <div class="who"><strong>${PERSONA[p.persona] ?? esc(p.persona)}</strong><span class="conf">${Math.round((p.confidence ?? 0) * 100)}% sure</span></div>
+  return `<details class="persona" ${saved.personaOpen ? 'open' : ''}>
+    <summary><span class="lbl">Talking to</span> <strong>${PERSONA[p.persona] ?? esc(p.persona)}</strong>
+      <span class="conf">${Math.round((p.confidence ?? 0) * 100)}% sure</span></summary>
     ${notes.length ? `<ul>${notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}${limits}
-  </section>`;
+  </details>`;
 }
 
+const loc = (a: { file: string; start: number; end: number }) => `${a.file}:${a.start}${a.end !== a.start ? `–${a.end}` : ''}`;
+
+/** The walkthrough: one step at a time, highlighted in the code; Back/Next move the highlight. */
 function walkthroughCard(s: Session): string {
   const w = s.walkthrough;
   if (!w?.steps.length) return '';
-  const steps = w.steps
-    .map(
-      (st, i) => `<li class="step ${i === s.currentStep ? 'cur' : ''}" data-act="step" data-i="${i}" tabindex="0">
-        <span class="pin">${i + 1}</span>
-        <div><div class="st-title">${esc(st.title)}</div><div class="st-text">${esc(st.text)}</div>
-        <div class="loc">${esc(st.anchor.file)}:${st.anchor.start}${st.anchor.end !== st.anchor.start ? `–${st.anchor.end}` : ''}</div></div>
-      </li>`,
-    )
+  const i = Math.min(s.currentStep, w.steps.length - 1);
+  const st = w.steps[i];
+  const dots = w.steps
+    .map((x, k) => `<button class="dot-step ${k === i ? 'cur' : ''}" data-act="step" data-i="${k}" title="${esc(x.title)}">${k + 1}</button>`)
     .join('');
+  const last = i === w.steps.length - 1;
   return `<section class="card walk">
-    <div class="card-top"><span class="lbl">Walkthrough · ${w.steps.length} steps · about ${w.minutes} min</span><button class="link" data-act="replay">Replay ▶</button></div>
-    <ol class="steps">${steps}</ol>
-    ${w.check_question ? `<div class="check"><span class="lbl">Pip's check</span>${esc(w.check_question)}</div>` : ''}
+    <div class="card-top"><span class="lbl">Walkthrough · step ${i + 1} of ${w.steps.length} · about ${w.minutes} min</span>
+      <button class="link" data-act="replay" title="Play all steps again">Replay ▶</button></div>
+    <div class="cur-step" data-i="${i}">
+      <div class="st-head"><span class="pin">${i + 1}</span><span class="st-title">${esc(st.title)}</span></div>
+      <p class="st-text">${esc(st.text)}</p>
+      <a href="#" class="ref" data-act="ref" data-ref="${esc(loc(st.anchor))}">${esc(loc(st.anchor))}</a>
+    </div>
+    <div class="walk-nav">
+      <button class="btn ghost" data-act="back" ${i === 0 ? 'disabled' : ''}>← Back</button>
+      <div class="dots">${dots}</div>
+      <button class="btn ${last ? 'ghost' : 'primary'}" data-act="next" ${last ? 'disabled' : ''}>Next →</button>
+    </div>
+    ${
+      last && w.check_question
+        ? `<div class="check"><span class="lbl">Pip's check</span>${esc(w.check_question)}
+           <button class="btn sm" data-act="answer">Answer</button></div>`
+        : ''
+    }
   </section>`;
 }
 
@@ -129,7 +145,8 @@ function chat(s: Session): string {
         return `<div class="msg user">${sel}${esc(m.text)}</div>`;
       }
       const body = m.text ? markdown(m.text) : '<span class="typing"><i></i><i></i><i></i></span>';
-      return `<div class="msg agent ${m.pending ? 'pending' : ''}">${body}</div>`;
+      const walk = s.walkthrough && s.walkthrough.turn === m.turn ? walkthroughCard(s) : '';
+      return `<div class="msg agent ${m.pending ? 'pending' : ''}">${body}</div>${walk}`;
     })
     .join('')}</section>`;
 }
@@ -150,7 +167,11 @@ function render(): void {
     : `<div class="fb no">Can't find the agent at <code>${esc(meta.agentPath)}</code>. Set <code>groundwork.agentPath</code> to your team repo folder.</div>`;
   const status = s.busy && s.status ? `<div class="status"><span class="dot"></span>${esc(s.status)}</div>` : '';
   const error = s.error ? `<div class="fb no">${esc(s.error)}</div>` : '';
-  main.innerHTML = missing + personaCard(s) + walkthroughCard(s) + chat(s) + status + error;
+  main.innerHTML = missing + personaCard(s) + chat(s) + status + error;
+  main.querySelector('details.persona')?.addEventListener('toggle', (e) => {
+    saved.personaOpen = (e.target as HTMLDetailsElement).open;
+    vscode.setState({ ...saved, draft: input.value });
+  });
   if (nearBottom || s.busy) main.scrollTop = main.scrollHeight;
 }
 
@@ -167,6 +188,13 @@ document.addEventListener('click', (e) => {
   else if (act === 'new') send({ type: 'newSession' });
   else if (act === 'replay') send({ type: 'replay' });
   else if (act === 'step') send({ type: 'openStep', index: Number(el.dataset.i) });
+  else if (act === 'next') send({ type: 'stepBy', delta: 1 });
+  else if (act === 'back') send({ type: 'stepBy', delta: -1 });
+  else if (act === 'answer') {
+    input.value = '';
+    input.placeholder = "Your answer to Pip's check…";
+    input.focus();
+  }
   else if (act === 'ref') {
     e.preventDefault();
     send({ type: 'openRef', ref: el.dataset.ref ?? '' });
@@ -178,7 +206,7 @@ document.addEventListener('click', (e) => {
 
 let hovered: string | undefined;
 document.addEventListener('mouseover', (e) => {
-  const step = (e.target as HTMLElement).closest<HTMLElement>('.step');
+  const step = (e.target as HTMLElement).closest<HTMLElement>('.cur-step, .dot-step');
   const key = step?.dataset.i;
   if (key === hovered) return;
   hovered = key;

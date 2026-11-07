@@ -33,8 +33,9 @@ def main() -> int:
         except (AttributeError, ValueError):
             pass
     message = sys.stdin.buffer.read().decode("utf-8", errors="replace")
-    sys.stdout.write("Looking at the code.\n\n")
-    sys.stdout.flush()
+    if os.environ.get("GROUNDWORK_EDITOR") != "1":  # the editor shows its own "working" state instead
+        sys.stdout.write(("Let me check." if message.strip().endswith("?") else "On it.") + "\n\n")
+        sys.stdout.flush()
     try:
         _add_paths()
         from agent_core.main import run

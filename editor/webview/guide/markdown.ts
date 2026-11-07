@@ -1,7 +1,8 @@
 // Tiny markdown renderer for agent replies: code blocks, inline code, bold, lists, paragraphs.
 // Inline code that looks like a file reference (shop/orders.py, shop/orders.py:14) becomes a clickable link.
 
-const REF = /^[\w.-]+(\/[\w.-]+)*\.[A-Za-z]{1,6}(:\d+(-\d+)?)?$/;
+// Only real file extensions, so `payments.charge` or `order.id` stay plain code.
+const REF = /^[\w.-]+(\/[\w.-]+)*\.(py|pyi|ts|tsx|js|jsx|mjs|json|md|txt|toml|ya?ml|cfg|ini|sql|html|css|sh|env)(:\d+([-–]\d+)?)?$/;
 
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 

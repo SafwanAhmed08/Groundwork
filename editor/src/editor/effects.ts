@@ -55,6 +55,8 @@ export class EditorEffects implements vscode.Disposable {
   private readonly followTs = new Map<string, vscode.TextEditorDecorationType>();
   private readonly plans = new Map<string, Plan>();
   private token = 0;
+  /** The step being looked at right now: lit in gold with a label, until the next step. */
+  private spot?: { anchor: Anchor; label: string };
   private readonly subs: vscode.Disposable[] = [];
 
   constructor(private readonly ctx: vscode.ExtensionContext) {}
@@ -74,16 +76,12 @@ export class EditorEffects implements vscode.Disposable {
   async showStep(step: Walk, animate = true): Promise<void> {
     const token = ++this.token;
     this.plans.clear();
-    const firstSeg = step.segments.find((s) => s.anchor);
+    this.spot = undefined;
     for (const seg of step.segments) {
       if (!seg.anchor) continue;
       const p = this.plan(seg.anchor.file);
       p.focus.push(toRange(seg.anchor));
       if (seg.pin && seg.pin <= 9) p.pins.set(seg.pin, seg.anchor.start - 1);
-    }
-    if (firstSeg?.anchor) {
-      const text = firstSeg.text.length > 70 ? `${firstSeg.text.slice(0, 67)}…` : firstSeg.text;
-      this.plan(firstSeg.anchor.file).hints.push({ line: firstSeg.anchor.start - 1, text: `← ${text}` });
     }
 
     const path = step.trace.length ? step.trace : step.segments.flatMap((s) => (s.anchor ? [s.anchor] : []));
@@ -131,6 +129,25 @@ export class EditorEffects implements vscode.Disposable {
     }
   }
 
+  /** Light up one step: jump to it, sweep down its lines, and leave it lit with a label until the next step. */
+  async spotlight(a: Anchor, label: string): Promise<void> {
+    const token = ++this.token; // stops a running trace
+    this.spot = undefined;
+    const ed = await this.reveal(a);
+    if (!ed || token !== this.token) return;
+    this.renderAll();
+    if (a.end - a.start <= 12) {
+      for (let l = a.start; l <= a.end; l++) {
+        if (token !== this.token) return;
+        ed.setDecorations(this.traceT, [new vscode.Range(a.start - 1, 0, l - 1, 0)]);
+        await sleep(70);
+      }
+    }
+    if (token !== this.token) return;
+    this.spot = { anchor: a, label: label.length > 70 ? `${label.slice(0, 67)}…` : label };
+    this.renderAll();
+  }
+
   /** Hover highlight from the panel. `open` jumps to the file if it isn't visible. */
   async flash(a: Anchor | undefined, open = false): Promise<void> {
     for (const ed of vscode.window.visibleTextEditors) ed.setDecorations(this.flashT, []);
@@ -152,6 +169,7 @@ export class EditorEffects implements vscode.Disposable {
   clear(): void {
     this.token++;
     this.plans.clear();
+    this.spot = undefined;
     this.renderAll();
   }
 
@@ -198,7 +216,10 @@ export class EditorEffects implements vscode.Disposable {
   }
 
   private render(ed: vscode.TextEditor): void {
-    const p = this.plans.get(relPath(ed.document.uri));
+    const file = relPath(ed.document.uri);
+    const p = this.plans.get(file);
+    const spot = this.spot?.anchor.file === file ? this.spot : undefined;
+    ed.setDecorations(this.traceT, spot ? [toRange(spot.anchor)] : []);
     ed.setDecorations(this.focusT, p?.focus ?? []);
     ed.setDecorations(this.dimT, p && p.focus.length ? this.complement(ed.document, p.focus) : []);
     this.pinTs.forEach((t, i) => {
@@ -207,9 +228,10 @@ export class EditorEffects implements vscode.Disposable {
     });
     for (const [color, t] of this.followTs) ed.setDecorations(t, p?.follow.get(color) ?? []);
     if (p) for (const color of p.follow.keys()) ed.setDecorations(this.followType(color), p.follow.get(color) ?? []);
+    const hints = [...(p?.hints ?? []), ...(spot ? [{ line: spot.anchor.start - 1, text: `← ${spot.label}` }] : [])];
     ed.setDecorations(
       this.hintT,
-      (p?.hints ?? []).map((h) => ({ range: lineRange(h.line), renderOptions: { after: { contentText: h.text } } })),
+      hints.map((h) => ({ range: lineRange(h.line), renderOptions: { after: { contentText: h.text } } })),
     );
   }
 

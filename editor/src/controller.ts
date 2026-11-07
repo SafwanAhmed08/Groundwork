@@ -1,6 +1,7 @@
 // One user message: run ./agent (streaming the reply into the panel) → commit the workspace like the harness →
 // read the agent's side files → update highlights, Pip, the profile card and the city.
 import * as vscode from 'vscode';
+import * as fs from 'fs';
 import * as path from 'path';
 import type { Anchor, ChatMessage, Mode, Session, Walk } from './shared/types';
 import type { BuddyMood, Meta, ToExt } from './shared/messages';
@@ -66,6 +67,8 @@ export class Controller {
           return;
         case 'openStep':
           return await this.openStep(m.index);
+        case 'stepBy':
+          return await this.stepBy(m.delta);
         case 'hoverAnchor':
           return await this.fx.flash(m.anchor, m.open);
         case 'openRef':
@@ -105,6 +108,9 @@ export class Controller {
     const ws = workspaceRoot();
     if (!spec) throw new Error('Could not find ./agent. Set groundwork.agentPath to your team repo folder.');
     if (!ws) throw new Error('Open the project folder first.');
+    if (/[\\/]/.test(spec.cmd) && !fs.existsSync(spec.cmd)) {
+      throw new Error(`groundwork.python points to "${spec.cmd}", which doesn't exist. Use forward slashes in settings.json, e.g. C:/path/to/python.exe.`);
+    }
     if (!this.warnedGit && !(await isGitRepo(ws.fsPath))) {
       this.warnedGit = true;
       void vscode.window.showWarningMessage('Groundwork works best in a git repository: undo and "what changed" rely on it.');
@@ -162,13 +168,16 @@ export class Controller {
       for (const step of walk.steps) step.anchor = (await validateAnchor(step.anchor)) ?? step.anchor;
       s.walkthrough = walk;
       s.currentStep = 0;
-      void this.fx.showStep(this.walk());
+      void this.fx.showStep(this.walk()).then(() => {
+        if (this.session === s && s.walkthrough === walk && s.currentStep === 0) void this.openStep(0);
+      });
     }
 
     const best = rewards.sort((a, b) => b.points - a.points)[0];
     if (best && best.points > 0) this.buddy('cheer', `${best.text}! +${best.points}`);
     else if (s.feed.some((f) => f.turn === turn && f.text.startsWith('Skipped'))) this.buddy('worry', 'Skipping the check started a fire. Answer it to put it out.');
     else if (walk && walk.turn === turn) this.buddy('point', `${walk.steps.length} steps, about ${walk.minutes} min. Hover a step to see it in the code.`);
+    else if (s.error) this.buddy('worry', 'Something went wrong. Details are below.');
     else this.buddy('idle', 'Ask me anything else about this code.');
   }
 
@@ -191,16 +200,22 @@ export class Controller {
     };
   }
 
-  private async openStep(index: number): Promise<void> {
-    const step = this.session.walkthrough?.steps[index];
+  async openStep(index: number): Promise<void> {
+    const steps = this.session.walkthrough?.steps ?? [];
+    const step = steps[index];
     if (!step) return;
     this.session.currentStep = index;
     this.pushState();
-    await this.fx.flash(step.anchor, true);
+    this.buddy('point', `Step ${index + 1} of ${steps.length}: ${step.text}`);
+    await this.fx.spotlight(step.anchor, `${index + 1}. ${step.title}`);
+  }
+
+  stepBy(delta: number): Promise<void> {
+    return this.openStep(this.session.currentStep + delta);
   }
 
   private async openRef(ref: string): Promise<void> {
-    const m = ref.match(/^(.+?)(?::(\d+)(?:-(\d+))?)?$/);
+    const m = ref.match(/^(.+?)(?::(\d+)(?:[-–](\d+))?)?$/);
     if (!m) return;
     const line = m[2] ? Number(m[2]) : 1;
     const anchor = await validateAnchor({ file: m[1], start: line, end: m[3] ? Number(m[3]) : line });

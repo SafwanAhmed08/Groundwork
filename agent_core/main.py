@@ -2,8 +2,9 @@
 
   1. Persona reader (fast)  → who is this, what do they want, may we edit, what's off-limits
   2. Fixer (strong + tools) → investigates, fixes or explains, in the persona's style
-  3. reply printed          → stdout is the user's answer
-  4. Cartographer (code)    → codemap.json        ┐ side files for the editor,
+  3. Reviewer (fast, if needed) → shortens an over-long reply, removes success claims the tests didn't confirm
+  4. reply printed          → stdout is the user's answer
+  5. Cartographer (code)    → codemap.json        ┐ side files for the editor,
      Events (code)          → events.jsonl         │ written after the reply so
      Tutor (fast, editor)   → steps.json           ┘ they never delay it
 """
@@ -24,6 +25,7 @@ from .config import Settings, load_settings
 from .fixer import build_fixer, history_input
 from .llm import Models
 from .persona import Reading, fallback, read_persona, update_profile
+from .reviewer import review
 from .state import State
 from .tools import TurnContext
 from .tutor import build_walkthrough
@@ -80,6 +82,11 @@ def _polish(reply: str, reading: Reading | None, ctx: TurnContext) -> str:
 
 
 def run(message: str) -> int:
+    # One event loop for the whole turn: the model client is tied to the loop it first ran in.
+    return asyncio.run(_run(message))
+
+
+async def _run(message: str) -> int:
     started = time.time()
     settings = load_settings()
     state = State(settings)
@@ -87,7 +94,7 @@ def run(message: str) -> int:
     box: dict[str, Any] = {}
 
     try:
-        reply = asyncio.run(asyncio.wait_for(_turn(settings, state, message, ctx, box), _budget(settings)))
+        reply = await asyncio.wait_for(_turn(settings, state, message, ctx, box), _budget(settings))
     except asyncio.TimeoutError:
         reply = _honest_partial(ctx, "I ran out of time before finishing.")
     except MaxTurnsExceeded:
@@ -100,19 +107,25 @@ def run(message: str) -> int:
         reply = _honest_partial(ctx, "Something went wrong on my side.")
 
     reading: Reading | None = box.get("reading")
+    models: Models | None = box.get("models")
+    if reading is not None and models is not None and reply and reply != NO_MODEL:
+        try:
+            reply = await asyncio.wait_for(review(models, reply, reading.persona, ctx), 45)
+        except Exception as exc:  # keep the original reply
+            print(f"reviewer skipped: {exc!r}", file=sys.stderr)
     reply = _polish(reply, reading, ctx)
     sys.stdout.write(reply + "\n")
     sys.stdout.flush()
 
     # ---- after the reply: side files (never let these fail the turn) ----
     try:
-        _after(settings, state, message, reply, ctx, reading, box.get("models"), time.time() - started)
+        await _after(settings, state, message, reply, ctx, reading, box.get("models"), time.time() - started)
     except Exception as exc:
         print(f"side files failed: {exc!r}", file=sys.stderr)
     return 0
 
 
-def _after(settings: Settings, state: State, message: str, reply: str, ctx: TurnContext, reading: Reading | None, models: Models | None, seconds: float) -> None:
+async def _after(settings: Settings, state: State, message: str, reply: str, ctx: TurnContext, reading: Reading | None, models: Models | None, seconds: float) -> None:
     files_read = sorted(ctx.files_read)
     state.save_turn(message, reply, {"files_read": files_read, "files_changed": ctx.files_changed, "tests": ctx.tests[-3:]})
     if reading is not None:
@@ -136,8 +149,8 @@ def _after(settings: Settings, state: State, message: str, reply: str, ctx: Turn
         update_codemap(state.read_json("codemap.json", {}), settings.workspace, files_read + ctx.files_changed, ctx.files_changed),
     )
     if os.environ.get("GROUNDWORK_EDITOR") == "1" and models is not None and reading is not None:
-        walk = asyncio.run(
-            asyncio.wait_for(build_walkthrough(models, reading.persona, message, reply, settings.workspace, ctx.files_read), 60)
+        walk = await asyncio.wait_for(
+            build_walkthrough(models, reading.persona, message, reply, settings.workspace, ctx.files_read), 60
         )
         if walk:
             walk["turn"] = state.turn_number() - 1

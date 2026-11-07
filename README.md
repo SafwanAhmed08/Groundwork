@@ -19,12 +19,14 @@ The harness runs `./agent` once per user message (stdin → stdout, memory in `S
 agents built with the OpenAI Agents SDK, all running on Gemini through the InstaLily gateway, take turns:
 
 ```
-user message ─▶ ./agent  (prints "Looking at the code." immediately: time to first output is scored)
+user message ─▶ ./agent  (prints "On it." / "Let me check." at once: time to first output is scored; not in the editor)
   1. Persona reader  agent_core/persona.py   fast model   who is this, what do they want, may we edit, what's off-limits
   2. Fixer           agent_core/fixer.py     strong model + tools (agent_core/tools.py): list, read, search, edit,
                                              write, delete, run pytest, git diff/log/show
-  3. reply printed to stdout
-  4. side files in STATE_DIR/groundwork_<session>/ (after the reply, never delaying it):
+  3. Reviewer        agent_core/reviewer.py  fast model, only if needed: shortens a reply over the persona's word limit,
+                                             removes "fixed/done/tests pass" when the tests didn't confirm it
+  4. reply printed to stdout
+  5. side files in STATE_DIR/groundwork_<session>/ (after the reply, never delaying it):
        history.json  profile.json  events.jsonl  codemap.json (cartographer.py)  steps.json (tutor.py, editor only)
 ```
 
@@ -79,8 +81,11 @@ cd editor && npm install && npm run build
 npm run demo        # copies a project to ../../groundwork-demo as a git repo (default: the sample shop)
 ```
 Then open this repo in VS Code and press **F5** ("Groundwork editor"). In the new window: Groundwork icon in the
-activity bar → ask a question. Select code + **Ctrl+Alt+G** asks about those lines. **Groundwork: Open city** shows
-the city. The extension runs `../agent` with `GROUNDWORK_EDITOR=1` and reads the side files after each message.
+activity bar → ask a question. After the reply, the walkthrough plays through the code, then stops on step 1:
+**Next / Back** (or **Alt+] / Alt+[**) move the gold spotlight from step to step, and the last step shows Pip's
+check question. Select code + **Ctrl+Alt+G** asks about those lines. **Open city** shows the city.
+The extension runs `../agent` with `GROUNDWORK_EDITOR=1` and reads the side files after each message.
+On Windows, set `groundwork.python` to a Python that has pytest, with forward slashes (`C:/.../python.exe`).
 
 ## Scoring (kit/evaluator/final_weights.yaml)
 
