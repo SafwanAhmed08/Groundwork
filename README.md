@@ -47,11 +47,13 @@ files the user put off-limits can't be edited; data files can't be deleted witho
 ## Setup
 
 ```bash
-# agent dependencies (local copy; the Docker image builds its own)
-pip install --target vendor -r requirements-agent.txt
-pip install pytest            # the judged image has it; your machine may not
+python3 -m venv .venv
+.venv/bin/pip install -r requirements-dev.txt          # kit + pytest (Windows: .venv\Scripts\pip ...)
+.venv/bin/pip install --target vendor -r requirements-agent.txt   # the agent's packages (kept separate on purpose)
 # .env holds the team key (MODEL_*). Never print it, commit it elsewhere, or paste it anywhere public.
 ```
+Use `.venv/bin/python` for everything below. Without pytest in that environment, `kit run` reports every bug as
+unfixed ("No module named pytest") even when the fix is right.
 
 ### Try the agent
 
