@@ -48,9 +48,9 @@ files the user put off-limits can't be edited; data files can't be deleted witho
 ## Setup
 
 ```bash
-python3 -m venv .venv
+python3.12 -m venv .venv
 .venv/bin/pip install -r requirements-dev.txt          # kit + pytest (Windows: .venv\Scripts\pip ...)
-.venv/bin/pip install --target vendor -r requirements-agent.txt   # the agent's packages (kept separate on purpose)
+.venv/bin/python -m pip install --target vendor -r requirements-agent.txt   # the agent's packages (kept separate on purpose)
 # .env holds the team key (MODEL_*). Never print it, commit it elsewhere, or paste it anywhere public.
 ```
 Use `.venv/bin/python` for everything below. Without pytest in that environment, `kit run` reports every bug as
@@ -100,7 +100,7 @@ After [Setup](#setup) (which gives `.venv` with pytest), add the ACP SDK to `ven
 compiled wheels match it:
 
 ```bash
-.venv/bin/pip install --target vendor -r requirements-agent.txt -r requirements-acp.txt
+.venv/bin/python -m pip install --target vendor -r requirements-agent.txt -r requirements-acp.txt
 ```
 
 Add an entry to `~/.jetbrains/acp.json` (create the file if it doesn't exist; on Windows `%USERPROFILE%\.jetbrains\acp.json`).

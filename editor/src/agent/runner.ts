@@ -16,7 +16,11 @@ export function findAgent(ctx: vscode.ExtensionContext): AgentSpec | undefined {
   const agentFile = path.join(dir, 'agent');
   if (!fs.existsSync(agentFile)) return undefined;
   const python = cfg.get<string>('python')?.trim();
-  if (python || process.platform === 'win32') return { cmd: python || 'python', args: [agentFile], cwd: dir, agentFile };
+  if (python) return { cmd: python, args: [agentFile], cwd: dir, agentFile };
+  // The vendored agent dependencies include native wheels. Prefer the same
+  // Python minor version used by the project setup instructions on macOS.
+  if (process.platform === 'darwin') return { cmd: 'python3.12', args: [agentFile], cwd: dir, agentFile };
+  if (process.platform === 'win32') return { cmd: 'python', args: [agentFile], cwd: dir, agentFile };
   return { cmd: agentFile, args: [], cwd: dir, agentFile };
 }
 
