@@ -97,7 +97,7 @@ export type CodeMap = {
 };
 
 /** one line of mayor.jsonl, written by agent_core/mayor.py */
-export type MayorNote = { turn: number; building_name: string; headline: string };
+export type MayorNote = { turn: number; building_name: string; headline: string; kind?: BuildingKind };
 
 /** one line of editor_events.jsonl, written by the extension (what the user did in the editor before a message) */
 export type EditorEvent = {
@@ -112,19 +112,28 @@ export type EditorEvent = {
 
 // ---- the game ----
 
-/** lot: a file nobody has looked at yet; scaffold: looked at, not yet shown to be understood */
-export type BuildingSize = 'lot' | 'scaffold' | 'kiosk' | 'small' | 'full' | 'landmark';
+/**
+ * What the Mayor can build. Keep in sync with KINDS in agent_core/mayor.py. The Mayor picks the one that fits the
+ * topic of an exchange (error handling → lighthouse, data → library, web → windmill, ...); the webview draws each.
+ */
+export const KINDS = [
+  'cottage', 'bakery', 'tower', 'lighthouse', 'windmill', 'clocktower',
+  'library', 'fountain', 'park', 'observatory', 'castle', 'greenhouse',
+] as const;
+export type BuildingKind = (typeof KINDS)[number];
 
+/** How well the exchange went: kiosk (tried) < small (partly) < full (got it, or a tested fix) < landmark (3 in a row) */
+export type BuildingSize = 'kiosk' | 'small' | 'full' | 'landmark';
+
+/** One building per exchange: what you asked, what you answered. The Mayor chooses the kind; rules choose the size. */
 export type Building = {
   id: string;
-  district: string;
+  kind: BuildingKind;
   size: BuildingSize;
-  kind: 'building' | 'tree';
   turn: number;
+  /** the Mayor's name for it, e.g. "Payment Error Lighthouse" */
   label: string;
-  /** the code file this plot stands for */
-  file?: string;
-  /** the Mayor's headline for the turn that built it */
+  /** the Mayor's headline for the exchange */
   story?: string;
   onFire?: boolean;
 };
@@ -149,8 +158,6 @@ export type Session = {
   changes: Record<number, FileChange[]>;
   /** Pip's open question, pinned above the input until answered or skipped */
   pending?: { turn: number; question: string };
-  /** every code file in the workspace (the city's plots) */
-  codeFiles: string[];
   city: Building[];
   feed: CityEvent[];
   points: number;

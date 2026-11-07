@@ -18,7 +18,7 @@ import {
   readWalkthrough,
   writeActivity,
 } from './agent/sideFiles';
-import { computeCity, isCode } from './game/city';
+import { computeCity } from './game/city';
 import { validateAnchor } from './context/snippets';
 import { relPath, toUri, workspaceRoot } from './context/files';
 import { EditFollower, RevisionProvider } from './editor/follow';
@@ -29,7 +29,7 @@ import type { PanelHub } from './views/PanelHub';
 const STUCK_ON_FILE_SEC = 300;
 const STUCK_DEBUGGING_SEC = 600;
 
-function freshSession(mode: Mode, codeFiles: string[] = []): Session {
+function freshSession(mode: Mode): Session {
   return {
     id: `gw-${Date.now().toString(36)}`,
     messages: [],
@@ -38,7 +38,6 @@ function freshSession(mode: Mode, codeFiles: string[] = []): Session {
     profile: {},
     turnInfo: {},
     changes: {},
-    codeFiles,
     city: [],
     feed: [],
     points: 0,
@@ -54,9 +53,6 @@ function replyQuestion(text: string): string {
   const last = t.split(/(?<=[.!?])\s+|\n+/).pop() ?? '';
   return last.replace(/^[*_\s]+|[*_\s]+$/g, '').replace(/^(quick check|check|question|over to you)\s*:\s*/i, '');
 }
-
-const CODE_GLOB = '**/*.{py,ts,tsx,js,jsx,mjs,go,rs,java,kt,rb,php,cs,swift,vue,svelte}';
-const SKIP_GLOB = '**/{node_modules,.git,dist,build,out,.venv,venv,__pycache__,.groundwork,coverage}/**';
 
 export class Controller {
   private session: Session;
@@ -85,15 +81,6 @@ export class Controller {
       this.follower,
       vscode.workspace.registerTextDocumentContentProvider(RevisionProvider.scheme, new RevisionProvider()),
     );
-    void this.refreshCodeFiles();
-  }
-
-  /** Every code file in the workspace: the plots of the city. */
-  private async refreshCodeFiles(): Promise<void> {
-    const uris = await vscode.workspace.findFiles(CODE_GLOB, SKIP_GLOB, 300);
-    this.session.codeFiles = uris.map(relPath).filter(isCode).sort();
-    this.recomputeGame(false);
-    this.pushState();
   }
 
   /** Pip offers help when the user seems stuck: a long time in one file, or a long debugging session. */
@@ -191,7 +178,7 @@ export class Controller {
           void vscode.commands.executeCommand('setContext', 'groundwork.lessonActive', false);
           const oldDir = this.sideDir();
           this.fx.clearEdits();
-          this.session = freshSession(this.session.mode, this.session.codeFiles);
+          this.session = freshSession(this.session.mode);
           carryProfile(oldDir, this.sideDir());
           this.session.profile = readProfile(this.sideDir());
           this.nudged.clear();
@@ -292,7 +279,6 @@ export class Controller {
     const dir = this.sideDir();
     s.profile = readProfile(dir);
     s.codemap = readCodeMap(dir);
-    await this.refreshCodeFiles();
 
     // What the agent did, and how the user's answer to the last question was judged.
     const event = readEvents(dir).find((e) => e.turn === turn);
@@ -367,7 +353,7 @@ export class Controller {
   private recomputeGame(announce: boolean, turn?: number) {
     const s = this.session;
     const dir = this.sideDir();
-    const game = computeCity(readEvents(dir), s.mode, readEditorEvents(dir), readMayor(dir), s.codeFiles);
+    const game = computeCity(readEvents(dir), s.mode, readEditorEvents(dir), readMayor(dir));
     s.city = game.buildings;
     s.feed = game.feed;
     s.points = game.points;

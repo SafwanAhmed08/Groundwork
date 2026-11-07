@@ -9,6 +9,8 @@
   --muted: var(--vscode-descriptionForeground, #888);
 }
 * { box-sizing: border-box; }
+/* Without this, any element with its own `display` (like the question card) ignores the hidden attribute. */
+[hidden] { display: none !important; }
 html, body { height: 100%; }
 body {
   margin: 0; padding: 0;
