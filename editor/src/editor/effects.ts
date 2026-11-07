@@ -55,6 +55,18 @@ export class EditorEffects implements vscode.Disposable {
   private readonly followTs = new Map<string, vscode.TextEditorDecorationType>();
   private readonly plans = new Map<string, Plan>();
   private token = 0;
+  private flashToken = 0;
+  /** Lines the agent changed this turn, per file (green). */
+  private readonly edits = new Map<string, vscode.Range[]>();
+  private readonly editT = vscode.window.createTextEditorDecorationType({
+    isWholeLine: true,
+    backgroundColor: 'rgba(80, 200, 120, 0.16)',
+    borderColor: 'rgba(80, 200, 120, 0.9)',
+    borderStyle: 'solid',
+    borderWidth: '0 0 0 3px',
+    overviewRulerColor: 'rgba(80, 200, 120, 0.9)',
+    overviewRulerLane: vscode.OverviewRulerLane.Center,
+  });
   /** The step being looked at right now: lit in gold with a label, until the next step. */
   private spot?: { anchor: Anchor; label: string };
   private readonly subs: vscode.Disposable[] = [];
@@ -148,8 +160,12 @@ export class EditorEffects implements vscode.Disposable {
     this.renderAll();
   }
 
-  /** Hover highlight from the panel. `open` jumps to the file if it isn't visible. */
+  /**
+   * Blue highlight from the panel. Hover (open: false) lasts while hovering; a click (open: true) opens the file
+   * and the highlight fades after a few seconds, so nothing stays lit permanently.
+   */
   async flash(a: Anchor | undefined, open = false): Promise<void> {
+    const token = ++this.flashToken;
     for (const ed of vscode.window.visibleTextEditors) ed.setDecorations(this.flashT, []);
     if (!a) return;
     let ed = vscode.window.visibleTextEditors.find((e) => relPath(e.document.uri) === a.file);
@@ -157,6 +173,26 @@ export class EditorEffects implements vscode.Disposable {
     if (!ed) return;
     ed.revealRange(toRange(a), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
     ed.setDecorations(this.flashT, [toRange(a)]);
+    if (open) {
+      setTimeout(() => {
+        if (token === this.flashToken) for (const e of vscode.window.visibleTextEditors) e.setDecorations(this.flashT, []);
+      }, 2500);
+    }
+  }
+
+  /** Follow the agent while it edits: open the file (without stealing focus) and mark the lines it wrote in green. */
+  async showEdit(file: string, start: number, end: number): Promise<void> {
+    const a: Anchor = { file, start, end };
+    const list = this.edits.get(file) ?? [];
+    list.push(toRange(a));
+    this.edits.set(file, list);
+    await this.reveal(a);
+    this.renderAll();
+  }
+
+  clearEdits(): void {
+    this.edits.clear();
+    this.renderAll();
   }
 
   async showFollowUp(f: FollowUp): Promise<void> {
@@ -220,6 +256,7 @@ export class EditorEffects implements vscode.Disposable {
     const p = this.plans.get(file);
     const spot = this.spot?.anchor.file === file ? this.spot : undefined;
     ed.setDecorations(this.traceT, spot ? [toRange(spot.anchor)] : []);
+    ed.setDecorations(this.editT, this.edits.get(file) ?? []);
     ed.setDecorations(this.focusT, p?.focus ?? []);
     ed.setDecorations(this.dimT, p && p.focus.length ? this.complement(ed.document, p.focus) : []);
     this.pinTs.forEach((t, i) => {
@@ -258,7 +295,7 @@ export class EditorEffects implements vscode.Disposable {
   }
 
   dispose(): void {
-    for (const t of [this.focusT, this.dimT, this.traceT, this.flashT, this.hintT, ...this.pinTs, ...this.followTs.values()]) t.dispose();
+    for (const t of [this.focusT, this.dimT, this.traceT, this.flashT, this.hintT, this.editT, ...this.pinTs, ...this.followTs.values()]) t.dispose();
     for (const s of this.subs) s.dispose();
   }
 }

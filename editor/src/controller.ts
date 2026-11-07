@@ -6,11 +6,22 @@ import * as path from 'path';
 import type { Anchor, ChatMessage, Mode, Session, Walk } from './shared/types';
 import type { BuddyMood, Meta, ToExt } from './shared/messages';
 import { uid } from './shared/ids';
-import { AgentRun, commitTurn, findAgent, isGitRepo, sideDir } from './agent/runner';
-import { carryProfile, readCodeMap, readEditorEvents, readEvents, readMayor, readProfile, readWalkthrough, writeActivity } from './agent/sideFiles';
-import { computeCity } from './game/city';
+import { AgentRun, changedFiles, commitTurn, findAgent, headSha, isGitRepo, sideDir } from './agent/runner';
+import {
+  appendEditorEvent,
+  carryProfile,
+  readCodeMap,
+  readEditorEvents,
+  readEvents,
+  readMayor,
+  readProfile,
+  readWalkthrough,
+  writeActivity,
+} from './agent/sideFiles';
+import { computeCity, isCode } from './game/city';
 import { validateAnchor } from './context/snippets';
-import { toUri, workspaceRoot } from './context/files';
+import { relPath, toUri, workspaceRoot } from './context/files';
+import { EditFollower, RevisionProvider } from './editor/follow';
 import type { EditorEffects } from './editor/effects';
 import type { ActivityTracker } from './editor/tracker';
 import type { PanelHub } from './views/PanelHub';
@@ -18,9 +29,34 @@ import type { PanelHub } from './views/PanelHub';
 const STUCK_ON_FILE_SEC = 300;
 const STUCK_DEBUGGING_SEC = 600;
 
-function freshSession(mode: Mode): Session {
-  return { id: `gw-${Date.now().toString(36)}`, messages: [], turns: 0, currentStep: 0, profile: {}, city: [], feed: [], points: 0, mode, busy: false };
+function freshSession(mode: Mode, codeFiles: string[] = []): Session {
+  return {
+    id: `gw-${Date.now().toString(36)}`,
+    messages: [],
+    turns: 0,
+    currentStep: 0,
+    profile: {},
+    turnInfo: {},
+    changes: {},
+    codeFiles,
+    city: [],
+    feed: [],
+    points: 0,
+    mode,
+    busy: false,
+  };
 }
+
+/** The question a reply ends with (its whole last sentence), if any. A dot inside `a.b` is not a sentence break. */
+function replyQuestion(text: string): string {
+  const t = text.trim().replace(/[\s*_`"')]+$/, '');
+  if (!t.endsWith('?')) return '';
+  const last = t.split(/(?<=[.!?])\s+|\n+/).pop() ?? '';
+  return last.replace(/^[*_\s]+|[*_\s]+$/g, '').replace(/^(quick check|check|question|over to you)\s*:\s*/i, '');
+}
+
+const CODE_GLOB = '**/*.{py,ts,tsx,js,jsx,mjs,go,rs,java,kt,rb,php,cs,swift,vue,svelte}';
+const SKIP_GLOB = '**/{node_modules,.git,dist,build,out,.venv,venv,__pycache__,.groundwork,coverage}/**';
 
 export class Controller {
   private session: Session;
@@ -28,6 +64,7 @@ export class Controller {
   private pushTimer?: ReturnType<typeof setTimeout>;
   private warnedGit = false;
   private readonly nudged = new Set<string>();
+  private readonly follower: EditFollower;
 
   constructor(
     private readonly ctx: vscode.ExtensionContext,
@@ -37,7 +74,26 @@ export class Controller {
   ) {
     this.session = freshSession(vscode.workspace.getConfiguration('groundwork').get<Mode>('mode', 'lenient'));
     const timer = setInterval(() => this.checkStuck(), 30_000);
-    ctx.subscriptions.push({ dispose: () => clearInterval(timer) });
+    // Watch the agent write: open the file it's editing and mark the lines in green.
+    this.follower = new EditFollower((file, start, end) => {
+      this.session.status = `Editing ${file}…`;
+      void this.fx.showEdit(file, start, end);
+      this.pushSoon();
+    });
+    ctx.subscriptions.push(
+      { dispose: () => clearInterval(timer) },
+      this.follower,
+      vscode.workspace.registerTextDocumentContentProvider(RevisionProvider.scheme, new RevisionProvider()),
+    );
+    void this.refreshCodeFiles();
+  }
+
+  /** Every code file in the workspace: the plots of the city. */
+  private async refreshCodeFiles(): Promise<void> {
+    const uris = await vscode.workspace.findFiles(CODE_GLOB, SKIP_GLOB, 300);
+    this.session.codeFiles = uris.map(relPath).filter(isCode).sort();
+    this.recomputeGame(false);
+    this.pushState();
   }
 
   /** Pip offers help when the user seems stuck: a long time in one file, or a long debugging session. */
@@ -92,6 +148,14 @@ export class Controller {
         case 'stop':
           this.run?.stop();
           return;
+        case 'answer':
+          return await this.send(m.text);
+        case 'hint':
+          return await this.hint();
+        case 'skipQuestion':
+          return this.skipQuestion();
+        case 'viewDiff':
+          return await this.viewDiff(m.turn, m.file);
         case 'startLesson':
           return await this.startLesson(m.index ?? 0);
         case 'exitLesson':
@@ -126,7 +190,8 @@ export class Controller {
           this.fx.clear();
           void vscode.commands.executeCommand('setContext', 'groundwork.lessonActive', false);
           const oldDir = this.sideDir();
-          this.session = freshSession(this.session.mode);
+          this.fx.clearEdits();
+          this.session = freshSession(this.session.mode, this.session.codeFiles);
           carryProfile(oldDir, this.sideDir());
           this.session.profile = readProfile(this.sideDir());
           this.nudged.clear();
@@ -170,6 +235,7 @@ export class Controller {
     const userMsg: ChatMessage = { id: uid('m'), role: 'user', text: ask, turn, selection };
     const reply: ChatMessage = { id: uid('m'), role: 'agent', text: '', turn, pending: true };
     s.messages.push(userMsg, reply);
+    s.pending = undefined; // any message answers (or moves past) Pip's open question
     s.busy = true;
     s.error = undefined;
     s.status = 'Reading the code…';
@@ -189,14 +255,20 @@ export class Controller {
     // Tell the agent what the user did in the editor since their last message.
     writeActivity(this.sideDir(), this.tracker.takeSnapshot(turn));
     this.tracker.paused = true;
+    const before = await headSha(ws.fsPath);
+    this.fx.clearEdits();
+    this.follower.start(ws, before);
     this.run = new AgentRun();
     const result = await this.run
       .run(spec, message, env, (soFar) => {
         reply.text = soFar;
-        s.status = 'Working on it…';
+        if (!s.status?.startsWith('Editing')) s.status = 'Working on it…';
         this.pushSoon();
       })
-      .finally(() => (this.tracker.paused = false));
+      .finally(() => {
+        this.tracker.paused = false;
+        this.follower.stop();
+      });
     this.run = undefined;
     reply.text = result.stdout.trim() || (result.stopped ? '(stopped)' : '(no reply)');
     reply.pending = false;
@@ -205,42 +277,97 @@ export class Controller {
     this.pushState();
 
     await commitTurn(ws.fsPath, turn);
-    await this.afterTurn(turn);
+    const after = await headSha(ws.fsPath);
+    s.changes[turn] = await changedFiles(ws.fsPath, before, after);
+    s.turnInfo[turn] = { files_read: [], files_changed: s.changes[turn].map((c) => c.file), before, after };
+    await this.afterTurn(turn, reply.text);
     s.busy = false;
     s.status = undefined;
     this.pushState();
   }
 
   /** Read the side files the agent wrote and update everything that depends on them. */
-  private async afterTurn(turn: number): Promise<void> {
+  private async afterTurn(turn: number, replyText: string): Promise<void> {
     const s = this.session;
     const dir = this.sideDir();
     s.profile = readProfile(dir);
     s.codemap = readCodeMap(dir);
+    await this.refreshCodeFiles();
+
+    // What the agent did, and how the user's answer to the last question was judged.
+    const event = readEvents(dir).find((e) => e.turn === turn);
+    if (event) {
+      const last = event.tests[event.tests.length - 1];
+      s.turnInfo[turn] = { ...s.turnInfo[turn], files_read: event.files_read, files_changed: event.files_changed, tests: last?.summary, tests_ok: last?.ok };
+      const grade = event.previous_check;
+      const userMsg = s.messages.find((m) => m.role === 'user' && m.turn === turn);
+      if (userMsg && (grade === 'correct' || grade === 'partly' || grade === 'wrong')) userMsg.grade = grade;
+    }
     const rewards = this.recomputeGame(true, turn);
     const news = s.feed.find((f) => f.turn === turn && f.news);
 
     const walk = readWalkthrough(dir);
-    if (walk && walk.turn === turn) {
-      for (const step of walk.steps) step.anchor = (await validateAnchor(step.anchor)) ?? step.anchor;
-      // Offer it; nothing moves in the editor until the user starts the lesson.
-      s.walkthrough = walk;
+    const fresh = walk && walk.turn === turn ? walk : undefined;
+    if (fresh) {
+      for (const step of fresh.steps) step.anchor = (await validateAnchor(step.anchor)) ?? step.anchor;
+      s.walkthrough = fresh;
       s.currentStep = 0;
-      s.lesson = 'offered';
+      if (fresh.summary) s.turnInfo[turn] = { ...s.turnInfo[turn], summary: fresh.summary };
+      // Offer a lesson only when there is one; nothing moves in the editor until the user starts it.
+      s.lesson = fresh.steps.length ? 'offered' : undefined;
     }
+    // Pip's one question for this message, pinned above the input until answered or skipped.
+    const question = fresh?.question || replyQuestion(replyText);
+    s.pending = question ? { turn, question } : undefined;
 
     const best = rewards.filter((r) => !r.news).sort((a, b) => b.points - a.points)[0];
     if (best && best.points > 0) this.buddy('cheer', `${best.text}! +${best.points}${news ? `  ${news.text}` : ''}`);
     else if (s.feed.some((f) => f.turn === turn && f.text.startsWith('Skipped'))) this.buddy('worry', 'Skipping the check started a fire. Answer it to put it out.');
-    else if (walk && walk.turn === turn) this.buddy('point', `I made a ${walk.steps.length}-step lesson on this (about ${walk.minutes} min). Start it whenever you like.`);
     else if (s.error) this.buddy('worry', 'Something went wrong. Details are below.');
+    else if (s.pending) this.buddy('think', 'Your turn: answer my question below, or ask for a hint.');
+    else if (s.changes[turn]?.length) this.buddy('point', 'Done. The changes are marked in green; View diff shows exactly what changed.');
     else this.buddy('idle', 'Ask me anything else about this code.');
+  }
+
+  /** A hint for Pip's question: walk the lesson if there is one, otherwise ask the agent for a hint. */
+  private async hint(): Promise<void> {
+    const s = this.session;
+    if (!s.pending) return;
+    if (s.walkthrough?.steps.length && s.walkthrough.turn === s.pending.turn) {
+      this.buddy('point', 'Here is a hint: step through this lesson, then answer.');
+      await this.startLesson(0);
+      return;
+    }
+    const pending = s.pending;
+    await this.send("Can I have a hint for your question? Please don't give me the answer yet.");
+    if (!this.session.pending) this.session.pending = pending; // keep the original question open
+    this.pushState();
+  }
+
+  /** The user chose to skip Pip's question. In strict mode that starts a fire. */
+  private skipQuestion(): void {
+    const s = this.session;
+    if (!s.pending) return;
+    appendEditorEvent(this.sideDir(), { turn: s.pending.turn + 1, files: [], debug_sessions: 0, debug_seconds: 0, selections: [], skipped_question: true });
+    s.pending = undefined;
+    this.recomputeGame(false);
+    if (s.mode === 'strict') this.buddy('worry', 'Skipped. In strict mode that starts a fire. Answer a later question about that code to put it out.');
+    else this.buddy('idle', 'Skipped. No problem, ask me about it later if you like.');
+    this.pushState();
+  }
+
+  /** VS Code's diff view: the file before and after this message. */
+  private async viewDiff(turn: number, file: string): Promise<void> {
+    const info = this.session.turnInfo[turn];
+    if (!info?.before || !info.after) return;
+    const rev = (sha: string) => vscode.Uri.from({ scheme: RevisionProvider.scheme, path: `/${file}`, query: sha });
+    await vscode.commands.executeCommand('vscode.diff', rev(info.before), rev(info.after), `${file} · message ${turn}`, { preview: true });
   }
 
   private recomputeGame(announce: boolean, turn?: number) {
     const s = this.session;
     const dir = this.sideDir();
-    const game = computeCity(readEvents(dir), s.mode, readEditorEvents(dir), readMayor(dir));
+    const game = computeCity(readEvents(dir), s.mode, readEditorEvents(dir), readMayor(dir), s.codeFiles);
     s.city = game.buildings;
     s.feed = game.feed;
     s.points = game.points;

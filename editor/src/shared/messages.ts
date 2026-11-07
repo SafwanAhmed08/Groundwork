@@ -7,6 +7,12 @@ export type ToExt =
   | { type: 'ready' }
   | { type: 'send'; text: string; selection?: Anchor }
   | { type: 'stop' }
+  /** Pip's pinned question: answer it, ask for a hint, or skip it */
+  | { type: 'answer'; text: string }
+  | { type: 'hint' }
+  | { type: 'skipQuestion' }
+  /** open VS Code's diff view for one file the agent changed in a message */
+  | { type: 'viewDiff'; turn: number; file: string }
   /** start the offered lesson (optionally at a given step); exit clears every highlight */
   | { type: 'startLesson'; index?: number }
   | { type: 'exitLesson' }

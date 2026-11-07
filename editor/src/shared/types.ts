@@ -28,6 +28,23 @@ export type ChatMessage = {
   turn: number;
   pending?: boolean;
   selection?: Anchor;
+  /** user messages that answered Pip's question: how the answer was judged */
+  grade?: 'correct' | 'partly' | 'wrong';
+};
+
+/** A file the agent changed in one message, for the Changes card and "View diff". */
+export type FileChange = { file: string; added: number; removed: number };
+
+/** What the agent did in one message (from events.jsonl), for the "Looked at … · changed …" line. */
+export type TurnInfo = {
+  files_read: string[];
+  files_changed: string[];
+  tests?: string;
+  tests_ok?: boolean;
+  before?: string;
+  after?: string;
+  /** the Tutor's 1-2 sentence summary of the reply, shown first */
+  summary?: string;
 };
 
 // ---- mirrors of agent_core side files ----
@@ -35,6 +52,11 @@ export type ChatMessage = {
 /** steps.json, written by agent_core/tutor.py */
 export type Walkthrough = {
   turn: number;
+  /** the answer in 1-2 sentences, shown first */
+  summary?: string;
+  /** the one question for the user (the reply's own closing question, or a check) */
+  question?: string;
+  /** empty when a lesson isn't worth it */
   steps: { title: string; text: string; anchor: Anchor }[];
   check_question: string;
   minutes: number;
@@ -84,11 +106,14 @@ export type EditorEvent = {
   debug_sessions: number;
   debug_seconds: number;
   selections: Anchor[];
+  /** the user pressed Skip on Pip's question for this message */
+  skipped_question?: boolean;
 };
 
 // ---- the game ----
 
-export type BuildingSize = 'kiosk' | 'small' | 'full' | 'landmark';
+/** lot: a file nobody has looked at yet; scaffold: looked at, not yet shown to be understood */
+export type BuildingSize = 'lot' | 'scaffold' | 'kiosk' | 'small' | 'full' | 'landmark';
 
 export type Building = {
   id: string;
@@ -97,6 +122,8 @@ export type Building = {
   kind: 'building' | 'tree';
   turn: number;
   label: string;
+  /** the code file this plot stands for */
+  file?: string;
   /** the Mayor's headline for the turn that built it */
   story?: string;
   onFire?: boolean;
@@ -117,6 +144,13 @@ export type Session = {
   currentStep: number;
   profile: Profile;
   codemap?: CodeMap;
+  /** per message: what the agent looked at and changed, and the per-file changes */
+  turnInfo: Record<number, TurnInfo>;
+  changes: Record<number, FileChange[]>;
+  /** Pip's open question, pinned above the input until answered or skipped */
+  pending?: { turn: number; question: string };
+  /** every code file in the workspace (the city's plots) */
+  codeFiles: string[];
   city: Building[];
   feed: CityEvent[];
   points: number;

@@ -69,6 +69,30 @@ function git(cwd: string, args: string[]): Promise<string> {
   });
 }
 
+export async function headSha(cwd: string): Promise<string> {
+  return git(cwd, ['rev-parse', 'HEAD']);
+}
+
+/** Files changed between two commits, with added/removed line counts. */
+export async function changedFiles(cwd: string, from: string, to: string): Promise<{ file: string; added: number; removed: number }[]> {
+  if (!from || !to || from === to) return [];
+  const out = await git(cwd, ['diff', '--numstat', from, to]);
+  return out
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => {
+      const [a, r, ...f] = line.split('\t');
+      return { file: f.join('\t'), added: Number(a) || 0, removed: Number(r) || 0 };
+    });
+}
+
+/** A file's content at a commit ('' if it didn't exist then). */
+export function fileAt(cwd: string, sha: string, file: string): Promise<string> {
+  return new Promise((resolve) => {
+    execFile('git', ['show', `${sha}:${file}`], { cwd, windowsHide: true, maxBuffer: 20 * 1024 * 1024 }, (err, stdout) => resolve(err ? '' : stdout));
+  });
+}
+
 export async function isGitRepo(cwd: string): Promise<boolean> {
   return (await git(cwd, ['rev-parse', '--is-inside-work-tree'])) === 'true';
 }

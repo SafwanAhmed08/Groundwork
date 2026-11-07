@@ -1,10 +1,14 @@
-"""Tutor: turns what happened this turn into a short step-by-step walkthrough with exact line ranges.
+"""Tutor: shapes each reply for the editor. Editor only (GROUNDWORK_EDITOR=1), after the reply is printed, so the
+judged stdout is never affected.
 
-Writes steps.json for the editor (highlights + step panel). Runs after the reply is printed, and only when the
-editor asked for it (GROUNDWORK_EDITOR=1), so headless judging isn't slowed down.
+Writes steps.json with:
+  summary   1-2 sentences: the answer in short (shown first in the panel)
+  question  the one question for the user: the reply's own closing question if it has one, else a check question
+  steps     a short lesson with exact line ranges, or [] when a lesson isn't worth it (trivial edits, chit-chat)
 """
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -24,14 +28,35 @@ class Step(BaseModel):
 
 
 class Walkthrough(BaseModel):
-    steps: list[Step]
-    check_question: str = Field(description="One question that checks the user understood")
-    minutes: int = Field(description="Rough minutes to go through it")
+    summary: str = Field(description="The answer in 1-2 short plain sentences, as if to someone skimming")
+    worth_a_lesson: bool = Field(
+        description="True only if there is real logic worth walking through. False for trivial edits (adding a "
+        "comment, renaming), chit-chat, or a reply that is already a one-liner"
+    )
+    steps: list[Step] = Field(description="2-5 steps if worth_a_lesson, otherwise empty")
+    check_question: str = Field(description="One question that checks the user understood, or empty if not worth asking")
+    minutes: int = Field(description="Rough minutes to go through the lesson")
 
 
-INSTRUCTIONS = """You turn a coding assistant's answer into a short guided walkthrough of the code, for the editor.
-2-5 steps, in the order the code runs. Each step points at real lines from the code excerpts you are given (use those
-exact paths and line numbers). Match the persona: plain words for a beginner, terse for an engineer."""
+INSTRUCTIONS = """You shape a coding assistant's answer for an editor panel.
+- summary: the answer in 1-2 short sentences. Lead with the conclusion. Plain words.
+- worth_a_lesson: be strict. Small edits, confirmations and chit-chat don't get a lesson.
+- steps: if worth_a_lesson, 2-5 steps in the order the code runs. Each step points at real lines from the code
+  excerpts (use those exact paths and line numbers) and adds something the summary doesn't say. Don't repeat the
+  summary as a step.
+- Match the persona: plain words for a beginner, terse for an engineer."""
+
+_SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+|\n+")  # a dot inside `FakeGateway.submit` is not a sentence break
+_LABEL = re.compile(r"^(quick check|check|question|over to you)\s*:\s*", re.IGNORECASE)
+
+
+def reply_question(reply: str) -> str:
+    """The reply's closing question (its whole last sentence), if it ends with one."""
+    text = reply.strip().rstrip(" *_`\"')")
+    if not text.endswith("?"):
+        return ""
+    last = _SENTENCE_BREAK.split(text)[-1].strip(" *_")
+    return _LABEL.sub("", last)
 
 
 def _excerpts(workspace: Path, files_read: dict[str, list[tuple[int, int]]]) -> str:
@@ -48,17 +73,7 @@ def _excerpts(workspace: Path, files_read: dict[str, list[tuple[int, int]]]) -> 
     return "\n\n".join(blocks)
 
 
-async def build_walkthrough(models: Models, persona: str, message: str, reply: str, workspace: Path, files_read: dict[str, list[tuple[int, int]]]) -> dict[str, Any] | None:
-    if not files_read:
-        print("tutor: skipped, no code was read this turn", file=sys.stderr)
-        return None
-    agent = Agent(name="Tutor", instructions=INSTRUCTIONS, model=models.fast, model_settings=FAST_SETTINGS, output_type=Walkthrough)
-    prompt = f"Persona: {persona}\n\nUser asked:\n{message}\n\nAssistant answered:\n{reply}\n\nCode excerpts:\n{_excerpts(workspace, files_read)}"
-    result = await Runner.run(agent, prompt, max_turns=1)
-    w = result.final_output
-    if not isinstance(w, Walkthrough):
-        print(f"tutor: no walkthrough returned ({type(w).__name__})", file=sys.stderr)
-        return None
+def _steps(w: Walkthrough, workspace: Path, files_read: dict[str, list[tuple[int, int]]]) -> list[dict[str, Any]]:
     known = {p.replace("\\", "/") for p in files_read}
     steps = []
     for s in w.steps:
@@ -74,9 +89,29 @@ async def build_walkthrough(models: Models, persona: str, message: str, reply: s
         start = max(1, min(s.start_line, n))
         end = max(start, min(s.end_line, n))
         steps.append({"title": s.title, "text": s.text, "anchor": {"file": rel, "start": start, "end": end}})
-    if not steps:
-        print(f"tutor: none of {len(w.steps)} steps pointed at a real file: {[s.file for s in w.steps]}", file=sys.stderr)
+    return steps
+
+
+async def build_walkthrough(models: Models, persona: str, message: str, reply: str, workspace: Path, files_read: dict[str, list[tuple[int, int]]]) -> dict[str, Any] | None:
+    agent = Agent(name="Tutor", instructions=INSTRUCTIONS, model=models.fast, model_settings=FAST_SETTINGS, output_type=Walkthrough)
+    excerpts = _excerpts(workspace, files_read) if files_read else "(no code was read this turn)"
+    prompt = f"Persona: {persona}\n\nUser asked:\n{message}\n\nAssistant answered:\n{reply}\n\nCode excerpts:\n{excerpts}"
+    result = await Runner.run(agent, prompt, max_turns=1)
+    w = result.final_output
+    if not isinstance(w, Walkthrough):
+        print(f"tutor: nothing returned ({type(w).__name__})", file=sys.stderr)
         return None
-    # One question at a time: if the reply already ends with a question, the lesson doesn't add another.
-    reply_asks = reply.rstrip(" *_`\"')\n").endswith("?")
-    return {"steps": steps, "check_question": "" if reply_asks else w.check_question, "minutes": max(1, w.minutes)}
+    steps = _steps(w, workspace, files_read) if (w.worth_a_lesson and files_read) else []
+    if w.worth_a_lesson and files_read and not steps:
+        print(f"tutor: none of {len(w.steps)} steps pointed at a real file: {[s.file for s in w.steps]}", file=sys.stderr)
+    if len(steps) < 2:
+        steps = []  # a one-step "lesson" isn't one
+    # One question at a time: the reply's own closing question wins over a separate check question.
+    own = reply_question(reply)
+    return {
+        "summary": w.summary.strip(),
+        "question": own or (w.check_question.strip() if steps else ""),
+        "steps": steps,
+        "check_question": "" if own else w.check_question,  # kept for older editor builds
+        "minutes": max(1, w.minutes),
+    }
