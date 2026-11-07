@@ -7,6 +7,9 @@ export type ToExt =
   | { type: 'ready' }
   | { type: 'send'; text: string; selection?: Anchor }
   | { type: 'stop' }
+  /** start the offered lesson (optionally at a given step); exit clears every highlight */
+  | { type: 'startLesson'; index?: number }
+  | { type: 'exitLesson' }
   | { type: 'openStep'; index: number }
   /** Next (+1) / Back (-1) through the walkthrough */
   | { type: 'stepBy'; delta: number }

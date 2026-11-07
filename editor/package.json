@@ -60,6 +60,10 @@
         "title": "Groundwork: Open code map"
       },
       {
+        "command": "groundwork.exitLesson",
+        "title": "Groundwork: Exit lesson and clear highlights"
+      },
+      {
         "command": "groundwork.nextStep",
         "title": "Groundwork: Next step"
       },
@@ -85,12 +89,19 @@
         "when": "editorHasSelection"
       },
       {
+        "command": "groundwork.exitLesson",
+        "key": "escape",
+        "when": "groundwork.lessonActive && editorTextFocus && !findWidgetVisible && !suggestWidgetVisible && !inSnippetMode && !editorHasMultipleSelections && !parameterHintsVisible"
+      },
+      {
         "command": "groundwork.nextStep",
-        "key": "alt+]"
+        "key": "alt+]",
+        "when": "groundwork.lessonActive"
       },
       {
         "command": "groundwork.prevStep",
-        "key": "alt+["
+        "key": "alt+[",
+        "when": "groundwork.lessonActive"
       }
     ],
     "configuration": {

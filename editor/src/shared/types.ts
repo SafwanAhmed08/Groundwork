@@ -112,6 +112,8 @@ export type Session = {
   messages: ChatMessage[];
   turns: number;
   walkthrough?: Walkthrough;
+  /** offered: a card you can start; active: stepping through it (highlights on); closed: a small chip to reopen */
+  lesson?: 'offered' | 'active' | 'closed';
   currentStep: number;
   profile: Profile;
   codemap?: CodeMap;

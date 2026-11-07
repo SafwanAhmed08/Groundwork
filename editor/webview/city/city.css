@@ -15,6 +15,12 @@ body { background: radial-gradient(ellipse at 50% 20%, #232838 0%, #12141a 70%);
 .feed li { line-height: 1.4; }
 .feed b { color: var(--gold); margin-right: 4px; font-variant-numeric: tabular-nums; }
 .empty { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; color: var(--muted); max-width: calc(100% - 24px); text-align: center; }
+.news-toggle { display: none; border: 1px solid var(--line); background: none; color: var(--fg); border-radius: 5px; padding: 2px 8px; cursor: pointer; font: inherit; }
+.hud.compact { width: calc(100% - 24px); flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 8px 12px; }
+.hud.compact .legend { flex-direction: row; gap: 10px; }
+.hud.compact .news-toggle { display: inline-block; margin-left: auto; }
+.hud.compact .news { display: none; width: 100%; max-height: 40vh; overflow-y: auto; }
+.hud.compact.open .news { display: block; }
 .feed li.news { color: var(--fg); font-style: italic; border-left: 2px solid var(--gold); padding-left: 6px; }
 .tip { position: absolute; width: 250px; background: var(--panel); border: 1px solid var(--gold); border-radius: 8px; padding: 8px 10px; pointer-events: none; line-height: 1.4; }
 .tip b { display: block; color: var(--gold); }

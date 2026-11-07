@@ -77,4 +77,6 @@ async def build_walkthrough(models: Models, persona: str, message: str, reply: s
     if not steps:
         print(f"tutor: none of {len(w.steps)} steps pointed at a real file: {[s.file for s in w.steps]}", file=sys.stderr)
         return None
-    return {"steps": steps, "check_question": w.check_question, "minutes": max(1, w.minutes)}
+    # One question at a time: if the reply already ends with a question, the lesson doesn't add another.
+    reply_asks = reply.rstrip(" *_`\"')\n").endswith("?")
+    return {"steps": steps, "check_question": "" if reply_asks else w.check_question, "minutes": max(1, w.minutes)}
