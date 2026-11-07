@@ -97,16 +97,11 @@ details.full[open] summary { margin-bottom: 6px; }
 .grade.g-partly { color: var(--gold); }
 .grade.g-wrong { color: var(--bad); }
 
-/* Pip's question: pinned above the input until answered or skipped */
-.ask-card { margin: 0 12px 6px; padding: 10px 12px; border: 1.5px solid var(--gold); border-radius: 10px; background: var(--gold-soft); display: flex; flex-direction: column; gap: 6px; animation: pop 0.3s ease-out; }
-.ask-head { display: flex; align-items: center; gap: 8px; }
-.q-mark { width: 20px; height: 20px; border-radius: 50%; background: var(--gold); color: #1d1606; font-weight: 800; display: grid; place-items: center; font-size: 13px; }
-.ask-q { margin: 0; font-weight: 600; line-height: 1.45; }
-.ask-card textarea {
-  width: 100%; resize: vertical; min-height: 40px; padding: 6px 8px; border-radius: 6px; font: inherit;
-  color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, var(--line));
-}
-.ask-card textarea:focus { outline: none; border-color: var(--gold); }
+/* Pip's question: the last, highlighted line of the summary. Answer it in the normal box. */
+.pip-q { display: flex; gap: 8px; align-items: flex-start; margin-top: 8px; padding: 6px 8px; border-radius: 6px; background: var(--gold-soft); }
+.q-mark { flex: 0 0 18px; height: 18px; border-radius: 50%; background: var(--gold); color: #1d1606; font-weight: 800; display: grid; place-items: center; font-size: 12px; margin-top: 1px; }
+.pip-q-text { font-weight: 600; line-height: 1.45; }
+.pip-q-acts { display: flex; gap: 12px; margin-top: 2px; font-size: 12px; }
 
 .walk.offered { border-style: dashed; }
 .top-actions { display: inline-flex; align-items: center; gap: 10px; }

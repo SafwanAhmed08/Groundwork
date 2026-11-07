@@ -28,17 +28,6 @@ app.innerHTML = `
   </header>
   <section class="buddy-row">${PIP_SVG}<div class="bubble" id="bubble" aria-live="polite">Hi, I'm Pip. Ask me about this code, or select some code and press Ctrl+Alt+G.</div></section>
   <main id="main"></main>
-  <section class="ask-card" id="ask" hidden aria-live="polite">
-    <div class="ask-head"><span class="q-mark">?</span><span class="lbl">Pip asks</span></div>
-    <p class="ask-q" id="askQ"></p>
-    <textarea id="answer" rows="2" placeholder="Your answer, in your own words…"></textarea>
-    <div class="row">
-      <button class="btn primary" data-act="sendAnswer">Answer</button>
-      <button class="btn ghost" data-act="hint">Give me a hint</button>
-      <span class="grow"></span>
-      <button class="btn ghost" data-act="skip" id="skipBtn">Skip</button>
-    </div>
-  </section>
   <footer class="composer">
     <textarea id="input" rows="3" placeholder="Ask about the code, or describe a bug…"></textarea>
     <div class="row">
@@ -60,21 +49,6 @@ input.addEventListener('keydown', (e) => {
     submit();
   }
 });
-
-const answer = document.getElementById('answer') as HTMLTextAreaElement;
-answer.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && !e.shiftKey) {
-    e.preventDefault();
-    submitAnswer();
-  }
-});
-
-function submitAnswer(): void {
-  const text = answer.value.trim();
-  if (!text || session?.busy) return;
-  send({ type: 'answer', text });
-  answer.value = '';
-}
 
 function submit(): void {
   const text = input.value.trim();
@@ -229,9 +203,16 @@ function chat(s: Session): string {
       const full = summary
         ? `<details class="full"><summary>Full explanation</summary><div class="full-body">${markdown(m.text)}</div></details>`
         : `<div class="full-body">${markdown(m.text)}</div>`;
+      // Pip's open question closes the summary, highlighted. You answer it in the normal box below.
+      const open = s.pending && s.pending.turn === m.turn && !s.busy ? s.pending.question : '';
+      const ask = open
+        ? `<div class="pip-q"><span class="q-mark">?</span><div><div class="pip-q-text">${esc(open)}</div>
+            <div class="pip-q-acts"><button class="link" data-act="hint">Hint</button>
+            <button class="link" data-act="skip" title="${s.mode === 'strict' ? 'Skipping starts a fire in your city (strict mode)' : 'Skip this question'}">Skip</button></div></div></div>`
+        : '';
       return `<div class="msg agent">
-          ${summary ? `<div class="short"><span class="lbl">In short</span><p>${esc(summary)}</p></div>` : ''}
-          ${didLine(s, m.turn)}${changesCard(s, m.turn)}${walk}${full}
+          ${summary ? `<div class="short"><span class="lbl">In short</span><p>${esc(summary)}</p>${ask}</div>` : ''}
+          ${didLine(s, m.turn)}${changesCard(s, m.turn)}${walk}${full}${summary ? '' : ask}
         </div>`;
     })
     .join('')}</section>`;
@@ -255,15 +236,8 @@ function render(): void {
   const error = s.error ? `<div class="fb no">${esc(s.error)}</div>` : '';
   main.innerHTML = missing + personaCard(s) + chat(s) + status + error;
 
-  // Pip's open question, pinned above the input until it's answered or skipped.
-  const ask = document.getElementById('ask')!;
-  const showAsk = !!s.pending && !s.busy;
-  ask.hidden = !showAsk;
-  if (showAsk) {
-    document.getElementById('askQ')!.textContent = s.pending!.question;
-    document.getElementById('skipBtn')!.title = s.mode === 'strict' ? 'Skipping starts a fire in your city (strict mode)' : 'Skip this question';
-  }
-  input.placeholder = showAsk ? 'Or ask something else…' : 'Ask about the code, or describe a bug…';
+  // Pip's question sits at the end of its reply; the normal box is where you answer it.
+  input.placeholder = s.pending && !s.busy ? 'Answer Pip’s question, or ask something else…' : 'Ask about the code, or describe a bug…';
   main.querySelector('details.persona')?.addEventListener('toggle', (e) => {
     saved.personaOpen = (e.target as HTMLDetailsElement).open;
     vscode.setState({ ...saved, draft: input.value });
@@ -289,7 +263,6 @@ document.addEventListener('click', (e) => {
   else if (act === 'exit') send({ type: 'exitLesson' });
   else if (act === 'next') send({ type: 'stepBy', delta: 1 });
   else if (act === 'back') send({ type: 'stepBy', delta: -1 });
-  else if (act === 'sendAnswer') submitAnswer();
   else if (act === 'hint') send({ type: 'hint' });
   else if (act === 'skip') send({ type: 'skipQuestion' });
   else if (act === 'diff') send({ type: 'viewDiff', turn: Number(el.dataset.turn), file: el.dataset.file ?? '' });

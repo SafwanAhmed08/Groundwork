@@ -310,7 +310,7 @@ export class Controller {
     if (best && best.points > 0) this.buddy('cheer', `${best.text}! +${best.points}${news ? `  ${news.text}` : ''}`);
     else if (s.feed.some((f) => f.turn === turn && f.text.startsWith('Skipped'))) this.buddy('worry', 'Skipping the check started a fire. Answer it to put it out.');
     else if (s.error) this.buddy('worry', 'Something went wrong. Details are below.');
-    else if (s.pending) this.buddy('think', 'Your turn: answer my question below, or ask for a hint.');
+    else if (s.pending) this.buddy('think', 'Your turn: answer my question (highlighted in the reply), or ask for a hint.');
     else if (s.changes[turn]?.length) this.buddy('point', 'Done. The changes are marked in green; View diff shows exactly what changed.');
     else this.buddy('idle', 'Ask me anything else about this code.');
   }

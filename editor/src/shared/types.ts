@@ -156,7 +156,7 @@ export type Session = {
   /** per message: what the agent looked at and changed, and the per-file changes */
   turnInfo: Record<number, TurnInfo>;
   changes: Record<number, FileChange[]>;
-  /** Pip's open question, pinned above the input until answered or skipped */
+  /** Pip's open question, shown highlighted at the end of its reply until answered, skipped or replaced */
   pending?: { turn: number; question: string };
   city: Building[];
   feed: CityEvent[];
