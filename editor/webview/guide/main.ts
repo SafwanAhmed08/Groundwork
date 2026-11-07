@@ -31,7 +31,8 @@ app.innerHTML = `
   <footer class="composer">
     <textarea id="input" rows="3" placeholder="Ask about the code, or describe a bug…"></textarea>
     <div class="row">
-      <button class="btn ghost" data-act="city">Open city</button>
+      <button class="btn ghost" data-act="city">City</button>
+      <button class="btn ghost" data-act="map">Code map</button>
       <button class="btn ghost" data-act="new">New session</button>
       <span class="grow"></span>
       <button class="btn" id="stop" data-act="stop" hidden>Stop</button>
@@ -185,6 +186,7 @@ document.addEventListener('click', (e) => {
   else if (act === 'stop') send({ type: 'stop' });
   else if (act === 'mode') send({ type: 'setMode', mode: el.dataset.mode as Mode });
   else if (act === 'city') send({ type: 'openCity' });
+  else if (act === 'map') send({ type: 'openMap' });
   else if (act === 'new') send({ type: 'newSession' });
   else if (act === 'replay') send({ type: 'replay' });
   else if (act === 'step') send({ type: 'openStep', index: Number(el.dataset.i) });

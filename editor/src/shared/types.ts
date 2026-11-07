@@ -68,6 +68,24 @@ export type AgentEvent = {
   seconds: number;
 };
 
+/** codemap.json, written by agent_core/cartographer.py */
+export type CodeMap = {
+  files: Record<string, { functions: { name: string; kind: string; start: number; end: number; calls: string[] }[]; visits: number; changed?: number }>;
+  edges: { from: string; to: string }[];
+};
+
+/** one line of mayor.jsonl, written by agent_core/mayor.py */
+export type MayorNote = { turn: number; building_name: string; headline: string };
+
+/** one line of editor_events.jsonl, written by the extension (what the user did in the editor before a message) */
+export type EditorEvent = {
+  turn: number;
+  files: { file: string; seconds: number }[];
+  debug_sessions: number;
+  debug_seconds: number;
+  selections: Anchor[];
+};
+
 // ---- the game ----
 
 export type BuildingSize = 'kiosk' | 'small' | 'full' | 'landmark';
@@ -79,10 +97,13 @@ export type Building = {
   kind: 'building' | 'tree';
   turn: number;
   label: string;
+  /** the Mayor's headline for the turn that built it */
+  story?: string;
   onFire?: boolean;
 };
 
-export type CityEvent = { turn: number; points: number; text: string };
+/** `news` items are the Mayor's headlines (no points) */
+export type CityEvent = { turn: number; points: number; text: string; news?: boolean };
 
 export type Mode = 'lenient' | 'strict';
 
@@ -93,6 +114,7 @@ export type Session = {
   walkthrough?: Walkthrough;
   currentStep: number;
   profile: Profile;
+  codemap?: CodeMap;
   city: Building[];
   feed: CityEvent[];
   points: number;

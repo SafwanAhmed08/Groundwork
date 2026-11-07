@@ -93,18 +93,24 @@ def workspace_snapshot(workspace: Path) -> str:
     return f"Project files (tracked):\n{listing}\n\nUncommitted changes:\n{status}"
 
 
-def instructions(reading: Reading, workspace: Path) -> str:
+def instructions(reading: Reading, workspace: Path, activity: str = "") -> str:
     persona = PERSONAS.get(reading.persona, PERSONAS["vibe_coder"])
     intent = INTENTS.get(reading.intent, INTENTS["other"])
     limits = f"\nOff-limits (never edit): {', '.join(reading.off_limits)}." if reading.off_limits else ""
     edits = "" if reading.should_edit else "\nYou have read-only tools this time: don't change files."
-    return f"{CORE}\n\n{persona}\n\nThis message: {intent}{limits}{edits}\n\n{workspace_snapshot(workspace)}"
+    seen = (
+        f"\n{activity} Use this to meet them where they are (start from what they were looking at), "
+        "but don't comment on how long they spent."
+        if activity
+        else ""
+    )
+    return f"{CORE}\n\n{persona}\n\nThis message: {intent}{limits}{edits}{seen}\n\n{workspace_snapshot(workspace)}"
 
 
-def build_fixer(models: Models, reading: Reading, ctx: TurnContext) -> Agent[TurnContext]:
+def build_fixer(models: Models, reading: Reading, ctx: TurnContext, activity: str = "") -> Agent[TurnContext]:
     return Agent[TurnContext](
         name="Fixer",
-        instructions=instructions(reading, ctx.workspace),
+        instructions=instructions(reading, ctx.workspace, activity),
         model=models.strong,
         model_settings=STRONG_SETTINGS,
         tools=build_tools(ctx.allow_edits),

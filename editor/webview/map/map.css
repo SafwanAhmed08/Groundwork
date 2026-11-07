@@ -1,0 +1,42 @@
+/* Follows the VS Code theme (light and dark). Gold is Groundwork's accent. */
+:root {
+  --gold: #f4b740;
+  --amber: #ff9e64;
+  --line: var(--vscode-panel-border, rgba(128, 128, 128, 0.35));
+  --muted: var(--vscode-descriptionForeground, #888);
+  --box: var(--vscode-editorWidget-background, rgba(128, 128, 128, 0.08));
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--vscode-editor-background); color: var(--vscode-foreground); font-family: var(--vscode-font-family); font-size: 13px; }
+#app { display: flex; flex-direction: column; height: 100vh; }
+.head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+.title { font-weight: 700; color: var(--gold); letter-spacing: 0.04em; }
+.hint { color: var(--muted); }
+.k { font-weight: 600; }
+.k.cur { color: var(--gold); }
+.k.chg { color: var(--amber); }
+.canvas { flex: 1; overflow: auto; padding: 8px; }
+.empty { color: var(--muted); padding: 24px; }
+
+svg { display: block; font-family: var(--vscode-editor-font-family); font-size: 12px; max-width: 100%; height: auto; }
+.box { fill: var(--box); stroke: var(--line); stroke-width: 1.2; }
+.file.has-step .box { stroke: var(--gold); }
+.file.changed .box { stroke: var(--amber); stroke-width: 2; }
+.fname { fill: var(--vscode-foreground); font-weight: 700; font-family: var(--vscode-font-family); font-size: 12.5px; }
+.visits { fill: var(--muted); text-anchor: end; font-family: var(--vscode-font-family); font-size: 11px; }
+.file.changed .visits { fill: var(--amber); }
+.more { fill: var(--muted); font-size: 11px; }
+
+.fn { cursor: pointer; }
+.fn rect { fill: transparent; }
+.fn text { fill: var(--vscode-foreground); }
+.fn:hover rect { fill: rgba(130, 170, 255, 0.18); }
+.fn.step rect { fill: rgba(244, 183, 64, 0.12); }
+.fn.cur rect { fill: rgba(244, 183, 64, 0.38); stroke: var(--gold); stroke-width: 1.5; }
+.badge { fill: var(--gold); }
+.badge-t { fill: #1d1606; font-weight: 700; font-size: 10px; text-anchor: middle; font-family: var(--vscode-font-family); }
+
+.edge { fill: none; stroke: var(--muted); stroke-width: 1.2; opacity: 0.55; }
+.edge.lit { stroke: var(--gold); stroke-width: 2.2; opacity: 1; }
+.arrowhead { fill: var(--muted); }

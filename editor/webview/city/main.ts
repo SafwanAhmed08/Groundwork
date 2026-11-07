@@ -19,12 +19,12 @@ app.innerHTML = `
     <div class="lbl">What happened</div>
     <ul class="feed" id="feed"></ul>
   </aside>
-  <div class="empty" id="empty">Answer Pip's check questions and fix bugs to build your first buildings.</div>`;
+  <div class="empty" id="empty">Answer Pip's check questions and fix bugs to build your first buildings.</div>
+  <div class="tip" id="tip" hidden></div>`;
 
 const canvas = document.getElementById('city') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d')!;
 
-const N = 12;
 const HUES = [172, 262, 38, 205, 330, 95];
 const HEIGHT: Record<BuildingSize, number> = { kiosk: 0.35, small: 0.75, full: 1.25, landmark: 2.3 };
 
@@ -32,6 +32,8 @@ let buildings: Building[] = [];
 let districts: string[] = [];
 const born = new Map<string, number>();
 let raf = 0;
+/** Where each building was drawn last frame, for hover. */
+let hitboxes: { b: Building; x: number; y: number; r: number }[] = [];
 
 /** Each district gets a 3×5 block; roads run between blocks. Up to 6 districts. */
 function slot(districtIndex: number, n: number): { i: number; j: number } {
@@ -40,14 +42,23 @@ function slot(districtIndex: number, n: number): { i: number; j: number } {
   const row0 = Math.floor(block / 3) * 6;
   return { i: col0 + (n % 3), j: row0 + (Math.floor(n / 3) % 5) };
 }
-const isRoad = (i: number, j: number) => i % 4 === 3 || j === 5 || j === 11;
+const isRoad = (i: number, j: number) => i % 4 === 3 || j === 5;
+
+/** The grid grows with the city: one district is a small plot that fills the view; up to 3 per row, 2 rows. */
+function grid(): { ni: number; nj: number } {
+  const d = Math.max(1, Math.min(6, districts.length));
+  return { ni: Math.min(3, d) * 4 - 1, nj: d > 3 ? 11 : 5 };
+}
 
 function layout() {
   const w = canvas.clientWidth;
   const h = canvas.clientHeight;
-  const tw = Math.min((w * 0.9) / N, (h * 0.9) / (N / 2 + 3));
+  const { ni, nj } = grid();
+  const hud = w > 900 ? 280 : 0; // keep clear of the panel on the left
+  const span = (ni + nj) / 2;
+  const tw = Math.min(((w - hud) * 0.86) / span, (h * 0.86) / (span / 2 + 3));
   const th = tw / 2;
-  return { w, h, tw, th, ox: w / 2, oy: (h - (N * th + 3 * tw)) / 2 + 3 * tw };
+  return { w, h, tw, th, ni, nj, ox: hud + (w - hud) / 2 - ((ni - nj) * tw) / 4, oy: (h - (span * th + 3 * tw)) / 2 + 3 * tw };
 }
 
 function poly(pts: [number, number][], fill: string) {
@@ -72,8 +83,8 @@ function draw(now: number) {
   const pos = (i: number, j: number) => ({ x: L.ox + ((i - j) * L.tw) / 2, y: L.oy + ((i + j) * L.th) / 2 + L.th / 2 });
 
   // ground
-  for (let i = 0; i < N; i++)
-    for (let j = 0; j < N; j++) {
+  for (let i = 0; i < L.ni; i++)
+    for (let j = 0; j < L.nj; j++) {
       const { x, y } = pos(i, j);
       const block = Math.floor(j / 6) * 3 + Math.floor(i / 4);
       const used = block < districts.length;
@@ -84,7 +95,18 @@ function draw(now: number) {
       ctx.stroke();
     }
 
+  // district names, on the ground in front of each block
+  ctx.font = `600 ${Math.max(10, L.tw / 3.2)}px ${getComputedStyle(document.body).fontFamily}`;
+  ctx.textAlign = 'center';
+  districts.forEach((d, k) => {
+    const block = k % 6;
+    const { x, y } = pos((block % 3) * 4 + 1, Math.floor(block / 3) * 6 + 5);
+    ctx.fillStyle = hsl(HUES[k % 6], 60, 72, 0.9);
+    ctx.fillText(`${d}/`, x, y + L.th * 0.9);
+  });
+
   // objects, back to front
+  hitboxes = [];
   const counts = new Map<string, number>();
   const placed = buildings.map((b) => {
     const d = Math.max(0, districts.indexOf(b.district));
@@ -101,6 +123,7 @@ function draw(now: number) {
     if (p < 1) animating = true;
     if (b.kind === 'tree') drawTree(x, y, L.tw, easeBack(p));
     else drawBuilding(x, y, L, HUES[d % 6], b, easeBack(p), now);
+    hitboxes.push({ b, x, y: y - (b.kind === 'tree' ? L.tw * 0.3 : HEIGHT[b.size] * L.tw * 0.5), r: L.tw * 0.45 });
     if (b.onFire) {
       drawFire(x, y, L.tw, RM ? 0 : now);
       animating = !RM;
@@ -180,9 +203,13 @@ function render(s: Session) {
     .map((d, i) => `<li><i style="background:${hsl(HUES[i % 6], 55, 52)}"></i>${d}/</li>`)
     .join('');
   document.getElementById('feed')!.innerHTML = s.feed
-    .slice(-8)
+    .slice(-10)
     .reverse()
-    .map((f) => `<li><b>${f.points ? `+${f.points}` : '!'}</b> ${f.text.replace(/[<>&]/g, '')}</li>`)
+    .map((f) =>
+      f.news
+        ? `<li class="news">${f.text.replace(/[<>&]/g, '')}</li>`
+        : `<li><b>${f.points ? `+${f.points}` : '!'}</b> ${f.text.replace(/[<>&]/g, '')}</li>`,
+    )
     .join('');
   document.getElementById('empty')!.hidden = s.city.length > 0;
   kick();
@@ -192,4 +219,26 @@ window.addEventListener('message', (e: MessageEvent<ToPanel>) => {
   if (e.data.type === 'state') render(e.data.session);
 });
 window.addEventListener('resize', kick);
+
+const tip = document.getElementById('tip')!;
+canvas.addEventListener('mousemove', (e) => {
+  const r = canvas.getBoundingClientRect();
+  const mx = e.clientX - r.left;
+  const my = e.clientY - r.top;
+  let best: (typeof hitboxes)[number] | undefined;
+  for (const h of hitboxes) if (Math.hypot(mx - h.x, my - h.y) < h.r) best = h; // last drawn = front-most
+  if (!best) {
+    tip.hidden = true;
+    return;
+  }
+  const b = best.b;
+  const what = b.onFire ? 'On fire: answer the check to put it out' : b.kind === 'tree' ? 'Tree' : `${b.size} building`;
+  tip.innerHTML = `<b>${b.label.replace(/[<>&]/g, '')}</b><span>${what} · ${b.district}/ · message ${b.turn}</span>${
+    b.story ? `<p>${b.story.replace(/[<>&]/g, '')}</p>` : ''
+  }`;
+  tip.style.left = `${Math.min(mx + 14, r.width - 260)}px`;
+  tip.style.top = `${my + 14}px`;
+  tip.hidden = false;
+});
+canvas.addEventListener('mouseleave', () => (tip.hidden = true));
 send({ type: 'ready' });

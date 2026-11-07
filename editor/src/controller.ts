@@ -7,12 +7,16 @@ import type { Anchor, ChatMessage, Mode, Session, Walk } from './shared/types';
 import type { BuddyMood, Meta, ToExt } from './shared/messages';
 import { uid } from './shared/ids';
 import { AgentRun, commitTurn, findAgent, isGitRepo, sideDir } from './agent/runner';
-import { readEvents, readProfile, readWalkthrough } from './agent/sideFiles';
+import { carryProfile, readCodeMap, readEditorEvents, readEvents, readMayor, readProfile, readWalkthrough, writeActivity } from './agent/sideFiles';
 import { computeCity } from './game/city';
 import { validateAnchor } from './context/snippets';
 import { toUri, workspaceRoot } from './context/files';
 import type { EditorEffects } from './editor/effects';
+import type { ActivityTracker } from './editor/tracker';
 import type { PanelHub } from './views/PanelHub';
+
+const STUCK_ON_FILE_SEC = 300;
+const STUCK_DEBUGGING_SEC = 600;
 
 function freshSession(mode: Mode): Session {
   return { id: `gw-${Date.now().toString(36)}`, messages: [], turns: 0, currentStep: 0, profile: {}, city: [], feed: [], points: 0, mode, busy: false };
@@ -23,13 +27,36 @@ export class Controller {
   private run?: AgentRun;
   private pushTimer?: ReturnType<typeof setTimeout>;
   private warnedGit = false;
+  private readonly nudged = new Set<string>();
 
   constructor(
     private readonly ctx: vscode.ExtensionContext,
     private readonly fx: EditorEffects,
     private readonly hub: PanelHub,
+    private readonly tracker: ActivityTracker,
   ) {
     this.session = freshSession(vscode.workspace.getConfiguration('groundwork').get<Mode>('mode', 'lenient'));
+    const timer = setInterval(() => this.checkStuck(), 30_000);
+    ctx.subscriptions.push({ dispose: () => clearInterval(timer) });
+  }
+
+  /** Pip offers help when the user seems stuck: a long time in one file, or a long debugging session. */
+  private checkStuck(): void {
+    if (this.session.busy) return;
+    const dwell = this.tracker.dwelling();
+    if (dwell && dwell.seconds > STUCK_ON_FILE_SEC && !this.nudged.has(dwell.file)) {
+      this.nudged.add(dwell.file);
+      this.buddy('think', `You've been in ${dwell.file} for a while. Want me to walk you through it? Select the confusing part and press Ctrl+Alt+G.`);
+      return;
+    }
+    if (this.tracker.debuggingFor() > STUCK_DEBUGGING_SEC && !this.nudged.has('debug')) {
+      this.nudged.add('debug');
+      this.buddy('think', 'Long debugging session. Tell me what you expected to happen and what happens instead, and I\'ll trace it with you.');
+    }
+  }
+
+  private sideDir(): string {
+    return sideDir(this.stateDir(), this.session.id);
   }
 
   private meta(): Meta {
@@ -84,13 +111,21 @@ export class Controller {
         case 'openCity':
           await vscode.commands.executeCommand('groundwork.openCity');
           return;
-        case 'newSession':
+        case 'openMap':
+          await vscode.commands.executeCommand('groundwork.openMap');
+          return;
+        case 'newSession': {
           this.run?.stop();
           this.fx.clear();
+          const oldDir = this.sideDir();
           this.session = freshSession(this.session.mode);
-          this.buddy('idle', 'New session. Ask me anything about this code.');
+          carryProfile(oldDir, this.sideDir());
+          this.session.profile = readProfile(this.sideDir());
+          this.nudged.clear();
+          this.buddy('idle', this.session.profile.persona ? "New session. I still remember how you like to learn." : 'New session. Ask me anything about this code.');
           this.pushState();
           return;
+        }
       }
     } catch (e) {
       this.session.error = e instanceof Error ? e.message : String(e);
@@ -136,12 +171,17 @@ export class Controller {
       PYTHONIOENCODING: 'utf-8',
       TURN_TIMEOUT_SEC: '600',
     };
+    // Tell the agent what the user did in the editor since their last message.
+    writeActivity(this.sideDir(), this.tracker.takeSnapshot(turn));
+    this.tracker.paused = true;
     this.run = new AgentRun();
-    const result = await this.run.run(spec, message, env, (soFar) => {
-      reply.text = soFar;
-      s.status = 'Working on it…';
-      this.pushSoon();
-    });
+    const result = await this.run
+      .run(spec, message, env, (soFar) => {
+        reply.text = soFar;
+        s.status = 'Working on it…';
+        this.pushSoon();
+      })
+      .finally(() => (this.tracker.paused = false));
     this.run = undefined;
     reply.text = result.stdout.trim() || (result.stopped ? '(stopped)' : '(no reply)');
     reply.pending = false;
@@ -159,9 +199,11 @@ export class Controller {
   /** Read the side files the agent wrote and update everything that depends on them. */
   private async afterTurn(turn: number): Promise<void> {
     const s = this.session;
-    const dir = sideDir(this.stateDir(), s.id);
+    const dir = this.sideDir();
     s.profile = readProfile(dir);
+    s.codemap = readCodeMap(dir);
     const rewards = this.recomputeGame(true, turn);
+    const news = s.feed.find((f) => f.turn === turn && f.news);
 
     const walk = readWalkthrough(dir);
     if (walk && walk.turn === turn) {
@@ -173,8 +215,8 @@ export class Controller {
       });
     }
 
-    const best = rewards.sort((a, b) => b.points - a.points)[0];
-    if (best && best.points > 0) this.buddy('cheer', `${best.text}! +${best.points}`);
+    const best = rewards.filter((r) => !r.news).sort((a, b) => b.points - a.points)[0];
+    if (best && best.points > 0) this.buddy('cheer', `${best.text}! +${best.points}${news ? `  ${news.text}` : ''}`);
     else if (s.feed.some((f) => f.turn === turn && f.text.startsWith('Skipped'))) this.buddy('worry', 'Skipping the check started a fire. Answer it to put it out.');
     else if (walk && walk.turn === turn) this.buddy('point', `${walk.steps.length} steps, about ${walk.minutes} min. Hover a step to see it in the code.`);
     else if (s.error) this.buddy('worry', 'Something went wrong. Details are below.');
@@ -183,12 +225,13 @@ export class Controller {
 
   private recomputeGame(announce: boolean, turn?: number) {
     const s = this.session;
-    const game = computeCity(readEvents(sideDir(this.stateDir(), s.id)), s.mode);
+    const dir = this.sideDir();
+    const game = computeCity(readEvents(dir), s.mode, readEditorEvents(dir), readMayor(dir));
     s.city = game.buildings;
     s.feed = game.feed;
     s.points = game.points;
     const fresh = turn === undefined ? [] : game.feed.filter((f) => f.turn === turn);
-    if (announce) for (const r of fresh) if (r.points > 0) this.hub.post({ type: 'reward', points: r.points, reason: r.text });
+    if (announce) for (const r of fresh) if (r.points > 0 && !r.news) this.hub.post({ type: 'reward', points: r.points, reason: r.text });
     return fresh;
   }
 

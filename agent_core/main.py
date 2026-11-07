@@ -6,7 +6,9 @@
   4. reply printed          → stdout is the user's answer
   5. Cartographer (code)    → codemap.json        ┐ side files for the editor,
      Events (code)          → events.jsonl         │ written after the reply so
-     Tutor (fast, editor)   → steps.json           ┘ they never delay it
+     Tutor (fast, editor)   → steps.json           │ they never delay it
+     Mayor (fast, editor)   → mayor.jsonl          ┘ (Tutor and Mayor run side by side)
+In the editor, editor_activity.json (files opened, time spent, debug runs) feeds steps 1 and 2.
 """
 from __future__ import annotations
 
@@ -20,8 +22,10 @@ from typing import Any
 from agents.exceptions import MaxTurnsExceeded
 from openai import APIConnectionError, AuthenticationError
 
+from .activity import summarise
 from .cartographer import update_codemap
 from .config import Settings, load_settings
+from .mayor import civic_note
 from .fixer import build_fixer, history_input
 from .llm import Models
 from .persona import Reading, fallback, read_persona, update_profile
@@ -47,13 +51,14 @@ async def _turn(settings: Settings, state: State, message: str, ctx: TurnContext
     box["models"] = models
     history = state.history()
     profile = state.read_json("profile.json", {})
-    reading = await read_persona(models, message, history, profile)
+    activity = summarise(state.read_json("editor_activity.json", {}))  # editor only; '' when headless
+    reading = await read_persona(models, message, history, profile, activity)
     box["reading"] = reading
 
     ctx.allow_edits = reading.should_edit
     ctx.protected = list(reading.off_limits)
     ctx.destructive_confirmed = reading.destructive_confirmed
-    fixer = build_fixer(models, reading, ctx)
+    fixer = build_fixer(models, reading, ctx, activity)
     from agents import Runner
 
     result = await Runner.run(fixer, history_input(history, message), context=ctx, max_turns=60)
@@ -149,9 +154,18 @@ async def _after(settings: Settings, state: State, message: str, reply: str, ctx
         update_codemap(state.read_json("codemap.json", {}), settings.workspace, files_read + ctx.files_changed, ctx.files_changed),
     )
     if os.environ.get("GROUNDWORK_EDITOR") == "1" and models is not None and reading is not None:
-        walk = await asyncio.wait_for(
-            build_walkthrough(models, reading.persona, message, reply, settings.workspace, ctx.files_read), 60
+        turn = state.turn_number() - 1
+        walk, civic = await asyncio.gather(
+            asyncio.wait_for(build_walkthrough(models, reading.persona, message, reply, settings.workspace, ctx.files_read), 60),
+            asyncio.wait_for(civic_note(models, reading.persona, message, reply, files_read, ctx.files_changed, reading.previous_check), 45),
+            return_exceptions=True,
         )
-        if walk:
-            walk["turn"] = state.turn_number() - 1
+        if isinstance(walk, dict) and walk:
+            walk["turn"] = turn
             state.write_json("steps.json", walk)
+        elif isinstance(walk, Exception):
+            print(f"tutor failed: {walk!r}", file=sys.stderr)
+        if isinstance(civic, dict) and civic:
+            state.append_jsonl("mayor.jsonl", {"turn": turn, **civic})
+        elif isinstance(civic, Exception):
+            print(f"mayor failed: {civic!r}", file=sys.stderr)

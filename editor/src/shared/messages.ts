@@ -17,6 +17,7 @@ export type ToExt =
   | { type: 'replay' }
   | { type: 'setMode'; mode: Mode }
   | { type: 'openCity' }
+  | { type: 'openMap' }
   | { type: 'newSession' };
 
 export type BuddyMood = 'idle' | 'point' | 'cheer' | 'worry' | 'think';

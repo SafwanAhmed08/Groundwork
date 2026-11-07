@@ -6,17 +6,22 @@ import { askAboutSelection } from './editor/askSelection';
 import { PanelHub } from './views/PanelHub';
 import { GuideViewProvider } from './views/GuideViewProvider';
 import { CityPanel } from './views/CityPanel';
+import { MapPanel } from './views/MapPanel';
+import { ActivityTracker } from './editor/tracker';
 import { Controller } from './controller';
 
 export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   const hub = new PanelHub();
   const effects = new EditorEffects(ctx);
   await effects.init();
-  const controller = new Controller(ctx, effects, hub);
+  const tracker = new ActivityTracker();
+  const controller = new Controller(ctx, effects, hub, tracker);
   const onMessage = (m: ToExt) => void controller.handle(m);
 
   ctx.subscriptions.push(
     effects,
+    tracker,
+    vscode.commands.registerCommand('groundwork.openMap', () => MapPanel.show(ctx, hub, onMessage)),
     vscode.window.registerWebviewViewProvider(GuideViewProvider.id, new GuideViewProvider(ctx, hub, onMessage), {
       webviewOptions: { retainContextWhenHidden: true },
     }),

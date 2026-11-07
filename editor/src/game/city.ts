@@ -1,6 +1,6 @@
 // The game. The city is a pure function of the agent's events (events.jsonl), so it can be rebuilt any time and
 // always agrees with what happened. Tune the numbers here.
-import type { AgentEvent, Building, BuildingSize, CityEvent, Mode } from '../shared/types';
+import type { AgentEvent, Building, BuildingSize, CityEvent, EditorEvent, MayorNote, Mode } from '../shared/types';
 
 export const POINTS = {
   checkCorrect: 40,
@@ -11,6 +11,10 @@ export const POINTS = {
   explored: 5,
   fireOut: 25,
   streak: 30,
+  /** a file you read on your own for at least 30 s (first time per file) */
+  selfExplored: 3,
+  /** a debugger run of at least 20 s before asking */
+  debugged: 5,
 };
 
 /** "shop/orders.py" → "shop", "src/api/routes.py" → "api", "app.py" → "root". Each district is a neighbourhood. */
@@ -24,7 +28,12 @@ export function districtFor(file?: string): string {
 
 const mainFile = (e: AgentEvent) => e.files_changed[0] ?? e.files_read[0];
 
-export function computeCity(events: AgentEvent[], mode: Mode): { buildings: Building[]; feed: CityEvent[]; points: number } {
+export function computeCity(
+  events: AgentEvent[],
+  mode: Mode,
+  editorEvents: EditorEvent[] = [],
+  mayor: MayorNote[] = [],
+): { buildings: Building[]; feed: CityEvent[]; points: number } {
   const buildings: Building[] = [];
   const feed: CityEvent[] = [];
   let points = 0;
@@ -46,6 +55,18 @@ export function computeCity(events: AgentEvent[], mode: Mode): { buildings: Buil
     }
     buildings.push({ id: `t${turn}-${buildings.length}`, district, size, kind, turn, label });
   };
+
+  // What the user did on their own in the editor before each message.
+  const seenFiles = new Set<string>();
+  for (const ev of editorEvents) {
+    for (const f of ev.files) {
+      if (f.seconds < 30 || seenFiles.has(f.file)) continue;
+      seenFiles.add(f.file);
+      award(ev.turn, POINTS.selfExplored, `Read ${f.file} on your own`);
+      buildings.push({ id: `e${ev.turn}-${f.file}`, district: districtFor(f.file), size: 'small', kind: 'tree', turn: ev.turn, label: 'Explored on your own' });
+    }
+    if (ev.debug_sessions > 0 && ev.debug_seconds >= 20) award(ev.turn, POINTS.debugged, 'Used the debugger before asking');
+  }
 
   events
     .filter((e) => e.kind === 'turn')
@@ -87,6 +108,17 @@ export function computeCity(events: AgentEvent[], mode: Mode): { buildings: Buil
         build(e.turn, districtFor(e.files_read[0]), 'small', 'Explored', 'tree');
       }
     });
+
+  // The Mayor names the main building each turn earned and adds a headline to the news feed.
+  for (const note of mayor) {
+    const b = buildings.find((x) => x.turn === note.turn && x.kind === 'building' && !x.onFire) ?? buildings.find((x) => x.turn === note.turn);
+    if (b) {
+      b.label = note.building_name;
+      b.story = note.headline;
+    }
+    if (note.headline) feed.push({ turn: note.turn, points: 0, text: note.headline, news: true });
+  }
+  feed.sort((a, b) => a.turn - b.turn || Number(!!a.news) - Number(!!b.news));
 
   return { buildings, feed, points };
 }

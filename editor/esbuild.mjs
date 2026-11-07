@@ -18,7 +18,7 @@ const builds = [
   },
   {
     ...common,
-    entryPoints: { guide: 'webview/guide/main.ts', city: 'webview/city/main.ts' },
+    entryPoints: { guide: 'webview/guide/main.ts', city: 'webview/city/main.ts', map: 'webview/map/main.ts' },
     outdir: 'dist/webview',
     platform: 'browser',
     format: 'iife',

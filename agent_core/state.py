@@ -40,9 +40,11 @@ class State:
             pass
 
     def append_event(self, kind: str, **data: Any) -> None:
-        record = {"t": round(time.time(), 3), "kind": kind, **data}
+        self.append_jsonl("events.jsonl", {"t": round(time.time(), 3), "kind": kind, **data})
+
+    def append_jsonl(self, name: str, record: dict[str, Any]) -> None:
         try:
-            with self.path("events.jsonl").open("a", encoding="utf-8") as f:
+            with self.path(name).open("a", encoding="utf-8") as f:
                 f.write(json.dumps(record, ensure_ascii=False) + "\n")
         except OSError:
             pass

@@ -5,6 +5,7 @@ editor asked for it (GROUNDWORK_EDITOR=1), so headless judging isn't slowed down
 """
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -49,22 +50,31 @@ def _excerpts(workspace: Path, files_read: dict[str, list[tuple[int, int]]]) -> 
 
 async def build_walkthrough(models: Models, persona: str, message: str, reply: str, workspace: Path, files_read: dict[str, list[tuple[int, int]]]) -> dict[str, Any] | None:
     if not files_read:
+        print("tutor: skipped, no code was read this turn", file=sys.stderr)
         return None
     agent = Agent(name="Tutor", instructions=INSTRUCTIONS, model=models.fast, model_settings=FAST_SETTINGS, output_type=Walkthrough)
     prompt = f"Persona: {persona}\n\nUser asked:\n{message}\n\nAssistant answered:\n{reply}\n\nCode excerpts:\n{_excerpts(workspace, files_read)}"
     result = await Runner.run(agent, prompt, max_turns=1)
     w = result.final_output
     if not isinstance(w, Walkthrough):
+        print(f"tutor: no walkthrough returned ({type(w).__name__})", file=sys.stderr)
         return None
+    known = {p.replace("\\", "/") for p in files_read}
     steps = []
     for s in w.steps:
-        path = workspace / s.file
+        rel = s.file.replace("\\", "/").strip()
+        while rel.startswith("./"):
+            rel = rel[2:]
+        if rel not in known:  # the model sometimes drops a folder: match on the file name
+            rel = next((k for k in known if k.endswith("/" + rel) or k == rel), rel)
+        path = workspace / rel
         if not path.is_file():
             continue
         n = len(path.read_text(encoding="utf-8", errors="replace").splitlines())
         start = max(1, min(s.start_line, n))
         end = max(start, min(s.end_line, n))
-        steps.append({"title": s.title, "text": s.text, "anchor": {"file": s.file, "start": start, "end": end}})
+        steps.append({"title": s.title, "text": s.text, "anchor": {"file": rel, "start": start, "end": end}})
     if not steps:
+        print(f"tutor: none of {len(w.steps)} steps pointed at a real file: {[s.file for s in w.steps]}", file=sys.stderr)
         return None
     return {"steps": steps, "check_question": w.check_question, "minutes": max(1, w.minutes)}

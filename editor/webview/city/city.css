@@ -15,4 +15,9 @@ body { background: radial-gradient(ellipse at 50% 20%, #232838 0%, #12141a 70%);
 .feed li { line-height: 1.4; }
 .feed b { color: var(--gold); margin-right: 4px; font-variant-numeric: tabular-nums; }
 .empty { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; color: var(--muted); max-width: calc(100% - 24px); text-align: center; }
+.feed li.news { color: var(--fg); font-style: italic; border-left: 2px solid var(--gold); padding-left: 6px; }
+.tip { position: absolute; width: 250px; background: var(--panel); border: 1px solid var(--gold); border-radius: 8px; padding: 8px 10px; pointer-events: none; line-height: 1.4; }
+.tip b { display: block; color: var(--gold); }
+.tip span { color: var(--muted); font-size: 12px; text-transform: capitalize; }
+.tip p { margin: 6px 0 0; }
 [hidden] { display: none !important; }

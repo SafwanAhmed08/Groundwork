@@ -66,23 +66,43 @@ def _agent(models: Models) -> Agent:
     return Agent(name="Persona reader", instructions=INSTRUCTIONS, model=models.fast, model_settings=FAST_SETTINGS, output_type=Reading)
 
 
-def _context_text(message: str, history: list[dict[str, Any]], profile: dict[str, Any]) -> str:
+def last_question(history: list[dict[str, Any]]) -> str | None:
+    """The check question our previous reply ended with, if any."""
+    if not history:
+        return None
+    reply = history[-1].get("reply", "").rstrip(" *_`\"')\n")
+    if not reply.endswith("?"):
+        return None
+    sentences = re.split(r"(?<=[.!?])\s+|\n+", reply)
+    return sentences[-1].strip() if sentences else None
+
+
+def _context_text(message: str, history: list[dict[str, Any]], profile: dict[str, Any], activity: str) -> str:
     recent = history[-4:]
     lines = []
     for turn in recent:
         lines.append(f"USER: {turn.get('user', '')[:600]}")
         lines.append(f"ASSISTANT: {turn.get('reply', '')[-600:]}")
+    question = last_question(history)
+    check = (
+        f"Our previous reply ended with this check question: \"{question}\"\n"
+        "Judge previous_check by how well the NEW MESSAGE answers it, using the code facts in the conversation.\n\n"
+        if question
+        else "Our previous reply did not end with a check question, so previous_check is 'none'.\n\n"
+    )
     return (
         f"Earlier profile: {json.dumps({k: profile.get(k) for k in ('persona', 'confidence', 'off_limits')})}\n\n"
         f"Recent conversation:\n{chr(10).join(lines) or '(none)'}\n\n"
+        f"{check}"
+        f"{activity + chr(10) + chr(10) if activity else ''}"
         f"NEW MESSAGE:\n{message}"
     )
 
 
-async def read_persona(models: Models | None, message: str, history: list[dict[str, Any]], profile: dict[str, Any]) -> Reading:
+async def read_persona(models: Models | None, message: str, history: list[dict[str, Any]], profile: dict[str, Any], activity: str = "") -> Reading:
     if models is not None:
         try:
-            result = await Runner.run(_agent(models), _context_text(message, history, profile), max_turns=1)
+            result = await Runner.run(_agent(models), _context_text(message, history, profile, activity), max_turns=1)
             reading = result.final_output
             if isinstance(reading, Reading):
                 return _stabilise(reading, profile)

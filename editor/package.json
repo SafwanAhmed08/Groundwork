@@ -56,6 +56,10 @@
         "title": "Groundwork: Stop the agent"
       },
       {
+        "command": "groundwork.openMap",
+        "title": "Groundwork: Open code map"
+      },
+      {
         "command": "groundwork.nextStep",
         "title": "Groundwork: Next step"
       },
