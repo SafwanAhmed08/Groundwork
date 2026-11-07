@@ -10,9 +10,6 @@ editor/dist/
 *.vsix
 .env
 .env.*
-kit/
-.env
-.env.*
 !.env.example
 *.pem
 *.key

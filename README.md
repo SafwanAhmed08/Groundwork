@@ -112,6 +112,5 @@ and the editor UI in a live VS Code window.
 
 ## About this repo
 
-This is our working copy. The judged submission lives on `main` in the private InstaLily team repo. `kit/` and the
-team `.env` (gateway address and key) come from that repo and are deliberately not included here: copy them in
-locally, never commit them.
+Private working copy of our InstaLily team repo, including `kit/` and the team `.env`. Keep it private: the key
+must never be posted anywhere public. The judged submission is `main` in the InstaLily team repo.
