@@ -41,6 +41,12 @@ export function writeActivity(dir: string, event: EditorEvent): void {
   fs.appendFileSync(path.join(dir, 'editor_events.jsonl'), JSON.stringify(event) + '\n');
 }
 
+/** Record something the user did in the editor outside a message (e.g. skipping Pip's question). */
+export function appendEditorEvent(dir: string, event: EditorEvent): void {
+  fs.mkdirSync(dir, { recursive: true });
+  fs.appendFileSync(path.join(dir, 'editor_events.jsonl'), JSON.stringify(event) + '\n');
+}
+
 /** New session: start from the last profile so Pip keeps what it learned about you. */
 export function carryProfile(fromDir: string, toDir: string): void {
   const profile = path.join(fromDir, 'profile.json');

@@ -26,4 +26,11 @@ body { background: radial-gradient(ellipse at 50% 20%, #232838 0%, #12141a 70%);
 .tip b { display: block; color: var(--gold); }
 .tip span { color: var(--muted); font-size: 12px; text-transform: capitalize; }
 .tip p { margin: 6px 0 0; }
+.legend li span { color: var(--muted); font-size: 11.5px; }
+.key { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--muted); font-size: 11.5px; }
+.key i { display: inline-block; width: 10px; height: 10px; margin-right: 5px; vertical-align: -1px; border-radius: 2px; }
+.k-lot { border: 1px dashed rgba(255, 255, 255, 0.35); }
+.k-scaf { border: 1.5px solid #8fd3c7; }
+.k-built { background: #3fb3a1; }
+.tip em { display: block; margin-top: 4px; color: var(--muted); font-size: 11.5px; }
 [hidden] { display: none !important; }

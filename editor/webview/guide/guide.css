@@ -73,7 +73,42 @@ details.persona[open] summary::after { content: '▴'; }
 .dot-step { width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--line); background: none; cursor: pointer; font-size: 11px; color: var(--muted); padding: 0; }
 .dot-step.cur, .dot-step:hover { background: var(--gold); border-color: var(--gold); color: #1d1606; font-weight: 700; }
 .btn.sm { padding: 2px 8px; font-size: 12px; margin-left: 6px; }
+/* one reply: in short → what was done → changes → lesson → full explanation */
+.msg.agent { display: flex; flex-direction: column; gap: 8px; }
+.short { border-left: 3px solid var(--gold); padding: 2px 0 2px 10px; }
+.short p { margin: 2px 0 0; font-size: 1.05em; line-height: 1.5; }
+.did { color: var(--muted); font-size: 12px; line-height: 1.5; }
+.did .ok { color: var(--good); }
+.did .bad { color: var(--bad); }
+.changes ul { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.changes li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.changes .btn.sm { margin-left: auto; }
+.plus { color: var(--good); font-family: var(--vscode-editor-font-family); font-size: 12px; }
+.minus { color: var(--bad); font-family: var(--vscode-editor-font-family); font-size: 12px; }
+details.full summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+details.full[open] summary { margin-bottom: 6px; }
+.full-body p { margin: 0 0 6px; }
+.full-body ul, .full-body ol { margin: 4px 0 6px; padding-left: 18px; }
+.full-body pre { background: var(--vscode-textCodeBlock-background, rgba(0, 0, 0, 0.2)); padding: 6px 8px; border-radius: 5px; overflow-x: auto; }
+.grade { align-self: flex-end; font-size: 12px; font-weight: 600; margin-top: -4px; }
+.grade.g-correct { color: var(--good); }
+.grade.g-partly { color: var(--gold); }
+.grade.g-wrong { color: var(--bad); }
+
+/* Pip's question: pinned above the input until answered or skipped */
+.ask-card { margin: 0 12px 6px; padding: 10px 12px; border: 1.5px solid var(--gold); border-radius: 10px; background: var(--gold-soft); display: flex; flex-direction: column; gap: 6px; animation: pop 0.3s ease-out; }
+.ask-head { display: flex; align-items: center; gap: 8px; }
+.q-mark { width: 20px; height: 20px; border-radius: 50%; background: var(--gold); color: #1d1606; font-weight: 800; display: grid; place-items: center; font-size: 13px; }
+.ask-q { margin: 0; font-weight: 600; line-height: 1.45; }
+.ask-card textarea {
+  width: 100%; resize: vertical; min-height: 40px; padding: 6px 8px; border-radius: 6px; font: inherit;
+  color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, var(--line));
+}
+.ask-card textarea:focus { outline: none; border-color: var(--gold); }
+
 .walk.offered { border-style: dashed; }
+.top-actions { display: inline-flex; align-items: center; gap: 10px; }
+.top-actions .sep { color: var(--line); }
 .outline { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 4px; color: var(--muted); }
 .outline li { display: flex; align-items: center; gap: 8px; }
 .pin.sm { flex: 0 0 16px; height: 16px; font-size: 10px; margin: 0; }

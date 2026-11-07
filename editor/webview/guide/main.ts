@@ -28,6 +28,17 @@ app.innerHTML = `
   </header>
   <section class="buddy-row">${PIP_SVG}<div class="bubble" id="bubble" aria-live="polite">Hi, I'm Pip. Ask me about this code, or select some code and press Ctrl+Alt+G.</div></section>
   <main id="main"></main>
+  <section class="ask-card" id="ask" hidden aria-live="polite">
+    <div class="ask-head"><span class="q-mark">?</span><span class="lbl">Pip asks</span></div>
+    <p class="ask-q" id="askQ"></p>
+    <textarea id="answer" rows="2" placeholder="Your answer, in your own words…"></textarea>
+    <div class="row">
+      <button class="btn primary" data-act="sendAnswer">Answer</button>
+      <button class="btn ghost" data-act="hint">Give me a hint</button>
+      <span class="grow"></span>
+      <button class="btn ghost" data-act="skip" id="skipBtn">Skip</button>
+    </div>
+  </section>
   <footer class="composer">
     <textarea id="input" rows="3" placeholder="Ask about the code, or describe a bug…"></textarea>
     <div class="row">
@@ -49,6 +60,21 @@ input.addEventListener('keydown', (e) => {
     submit();
   }
 });
+
+const answer = document.getElementById('answer') as HTMLTextAreaElement;
+answer.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    submitAnswer();
+  }
+});
+
+function submitAnswer(): void {
+  const text = answer.value.trim();
+  if (!text || session?.busy) return;
+  send({ type: 'answer', text });
+  answer.value = '';
+}
 
 function submit(): void {
   const text = input.value.trim();
@@ -105,7 +131,7 @@ const loc = (a: { file: string; start: number; end: number }) => `${a.file}:${a.
  * code (one step at a time, Back/Next); a closed lesson shrinks to a chip you can reopen.
  * One question at a time: if the reply already ends with a question, the lesson adds no check of its own.
  */
-function walkthroughCard(s: Session, replyAsks: boolean): string {
+function walkthroughCard(s: Session): string {
   const w = s.walkthrough;
   if (!w?.steps.length) return '';
   const state = s.lesson ?? 'offered';
@@ -131,8 +157,9 @@ function walkthroughCard(s: Session, replyAsks: boolean): string {
   const last = i === w.steps.length - 1;
   return `<section class="card walk">
     <div class="card-top"><span class="lbl">Lesson · step ${i + 1} of ${w.steps.length}</span>
-      <span><button class="link" data-act="replay" title="Play all steps again">Replay ▶</button>
-      <button class="link" data-act="exit" title="Close the lesson and clear highlights (Esc)">Exit ✕</button></span></div>
+      <span class="top-actions"><button class="link" data-act="replay" title="Play all steps again">▶ Replay</button>
+      <span class="sep" aria-hidden="true">|</span>
+      <button class="link" data-act="exit" title="Close the lesson and clear highlights (Esc)">✕ Exit</button></span></div>
     <div class="cur-step" data-i="${i}">
       <div class="st-head"><span class="pin">${i + 1}</span><span class="st-title">${esc(st.title)}</span></div>
       <p class="st-text">${esc(st.text)}</p>
@@ -143,16 +170,39 @@ function walkthroughCard(s: Session, replyAsks: boolean): string {
       <div class="dots">${dots}</div>
       <button class="btn ${last ? 'ghost' : 'primary'}" data-act="next" ${last ? 'disabled' : ''}>Next →</button>
     </div>
-    ${
-      last && w.check_question && !replyAsks
-        ? `<div class="check"><span class="lbl">Pip's check</span>${esc(w.check_question)}
-           <button class="btn sm" data-act="answer">Answer</button></div>`
-        : last
-          ? `<div class="row end"><button class="btn" data-act="exit">Finish lesson</button></div>`
-          : ''
-    }
+    ${last ? `<div class="row end"><button class="btn" data-act="exit">Finish lesson</button></div>` : ''}
   </section>`;
 }
+
+const ref = (f: string) => `<a href="#" class="ref" data-act="ref" data-ref="${esc(f)}">${esc(f)}</a>`;
+const codeOnly = (files: string[]) => files.filter((f) => /\.(py|pyi|ts|tsx|js|jsx|mjs|go|rs|java|kt|rb|php|cs|swift|vue|svelte|sql)$/i.test(f));
+
+/** "Looked at web.py, orders.py · changed nothing · tests pass": what the agent did, in one quiet line. */
+function didLine(s: Session, turn: number): string {
+  const info = s.turnInfo[turn];
+  if (!info) return '';
+  const read = codeOnly(info.files_read).filter((f) => !info.files_changed.includes(f));
+  const parts: string[] = [];
+  if (read.length) parts.push(`Looked at ${read.slice(0, 3).map(ref).join(', ')}${read.length > 3 ? ` +${read.length - 3} more` : ''}`);
+  parts.push(info.files_changed.length ? `changed ${info.files_changed.length} ${info.files_changed.length === 1 ? 'file' : 'files'}` : 'changed nothing');
+  if (info.tests) parts.push(info.tests_ok ? '<span class="ok">tests pass</span>' : '<span class="bad">tests failing</span>');
+  return `<div class="did">${parts.join(' · ')}</div>`;
+}
+
+/** Each file the agent changed, with line counts and a button to open VS Code's diff view. */
+function changesCard(s: Session, turn: number): string {
+  const changes = s.changes[turn] ?? [];
+  if (!changes.length) return '';
+  const rows = changes
+    .map(
+      (c) => `<li>${ref(c.file)} <span class="plus">+${c.added}</span> <span class="minus">−${c.removed}</span>
+        <button class="btn sm" data-act="diff" data-turn="${turn}" data-file="${esc(c.file)}">View diff</button></li>`,
+    )
+    .join('');
+  return `<section class="changes"><span class="lbl">Changes</span><ul>${rows}</ul></section>`;
+}
+
+const GRADE: Record<string, string> = { correct: '✓ Correct', partly: '◐ Partly right', wrong: '✗ Not quite' };
 
 function chat(s: Session): string {
   if (!s.messages.length) {
@@ -165,12 +215,24 @@ function chat(s: Session): string {
     .map((m) => {
       if (m.role === 'user') {
         const sel = m.selection ? `<div class="sel">${esc(m.selection.file)}:${m.selection.start}–${m.selection.end}</div>` : '';
-        return `<div class="msg user">${sel}${esc(m.text)}</div>`;
+        const grade = m.grade ? `<div class="grade g-${m.grade}">${GRADE[m.grade]}</div>` : '';
+        return `<div class="msg user">${sel}${esc(m.text)}</div>${grade}`;
       }
-      const body = m.text ? markdown(m.text) : '<span class="typing"><i></i><i></i><i></i></span>';
-      const asks = /\?\s*[*_`"')]*\s*$/.test(m.text);
-      const walk = s.walkthrough && s.walkthrough.turn === m.turn && !m.pending ? walkthroughCard(s, asks) : '';
-      return `<div class="msg agent ${m.pending ? 'pending' : ''}">${body}</div>${walk}`;
+      if (m.pending) {
+        // While the agent works: show its reply as it streams in.
+        const body = m.text ? markdown(m.text) : '<span class="typing"><i></i><i></i><i></i></span>';
+        return `<div class="msg agent pending">${body}</div>`;
+      }
+      // Finished reply: the answer in short, what was done, changes, the lesson, then the full text folded.
+      const summary = s.turnInfo[m.turn]?.summary;
+      const walk = s.walkthrough && s.walkthrough.turn === m.turn ? walkthroughCard(s) : '';
+      const full = summary
+        ? `<details class="full"><summary>Full explanation</summary><div class="full-body">${markdown(m.text)}</div></details>`
+        : `<div class="full-body">${markdown(m.text)}</div>`;
+      return `<div class="msg agent">
+          ${summary ? `<div class="short"><span class="lbl">In short</span><p>${esc(summary)}</p></div>` : ''}
+          ${didLine(s, m.turn)}${changesCard(s, m.turn)}${walk}${full}
+        </div>`;
     })
     .join('')}</section>`;
 }
@@ -192,6 +254,16 @@ function render(): void {
   const status = s.busy && s.status ? `<div class="status"><span class="dot"></span>${esc(s.status)}</div>` : '';
   const error = s.error ? `<div class="fb no">${esc(s.error)}</div>` : '';
   main.innerHTML = missing + personaCard(s) + chat(s) + status + error;
+
+  // Pip's open question, pinned above the input until it's answered or skipped.
+  const ask = document.getElementById('ask')!;
+  const showAsk = !!s.pending && !s.busy;
+  ask.hidden = !showAsk;
+  if (showAsk) {
+    document.getElementById('askQ')!.textContent = s.pending!.question;
+    document.getElementById('skipBtn')!.title = s.mode === 'strict' ? 'Skipping starts a fire in your city (strict mode)' : 'Skip this question';
+  }
+  input.placeholder = showAsk ? 'Or ask something else…' : 'Ask about the code, or describe a bug…';
   main.querySelector('details.persona')?.addEventListener('toggle', (e) => {
     saved.personaOpen = (e.target as HTMLDetailsElement).open;
     vscode.setState({ ...saved, draft: input.value });
@@ -217,11 +289,10 @@ document.addEventListener('click', (e) => {
   else if (act === 'exit') send({ type: 'exitLesson' });
   else if (act === 'next') send({ type: 'stepBy', delta: 1 });
   else if (act === 'back') send({ type: 'stepBy', delta: -1 });
-  else if (act === 'answer') {
-    input.value = '';
-    input.placeholder = "Your answer to Pip's check…";
-    input.focus();
-  }
+  else if (act === 'sendAnswer') submitAnswer();
+  else if (act === 'hint') send({ type: 'hint' });
+  else if (act === 'skip') send({ type: 'skipQuestion' });
+  else if (act === 'diff') send({ type: 'viewDiff', turn: Number(el.dataset.turn), file: el.dataset.file ?? '' });
   else if (act === 'ref') {
     e.preventDefault();
     send({ type: 'openRef', ref: el.dataset.ref ?? '' });
