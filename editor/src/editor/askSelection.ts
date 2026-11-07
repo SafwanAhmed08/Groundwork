@@ -20,6 +20,6 @@ export async function askAboutSelection(controller: Controller): Promise<void> {
     placeHolder: 'What does this do? Why is it here?',
   });
   if (!question?.trim()) return;
-  await vscode.commands.executeCommand('groundwork.guide.focus');
+  await vscode.commands.executeCommand('groundwork.showGuide');
   await controller.handle({ type: 'send', text: question, selection: anchor });
 }

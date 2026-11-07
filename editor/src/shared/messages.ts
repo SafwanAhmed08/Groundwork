@@ -25,6 +25,10 @@ export type ToExt =
   | { type: 'openRef'; ref: string }
   | { type: 'replay' }
   | { type: 'setMode'; mode: Mode }
+  /** open the changed file itself (not the diff) */
+  | { type: 'openFile'; file: string }
+  /** move the Guide into an editor tab you can drag to any side */
+  | { type: 'openTab' }
   | { type: 'openCity' }
   | { type: 'openMap' }
   | { type: 'newSession' };

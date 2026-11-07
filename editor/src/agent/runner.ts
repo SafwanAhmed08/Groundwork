@@ -16,11 +16,7 @@ export function findAgent(ctx: vscode.ExtensionContext): AgentSpec | undefined {
   const agentFile = path.join(dir, 'agent');
   if (!fs.existsSync(agentFile)) return undefined;
   const python = cfg.get<string>('python')?.trim();
-  if (python) return { cmd: python, args: [agentFile], cwd: dir, agentFile };
-  // The vendored agent dependencies include native wheels. Prefer the same
-  // Python minor version used by the project setup instructions on macOS.
-  if (process.platform === 'darwin') return { cmd: 'python3.12', args: [agentFile], cwd: dir, agentFile };
-  if (process.platform === 'win32') return { cmd: 'python', args: [agentFile], cwd: dir, agentFile };
+  if (python || process.platform === 'win32') return { cmd: python || 'python', args: [agentFile], cwd: dir, agentFile };
   return { cmd: agentFile, args: [], cwd: dir, agentFile };
 }
 
@@ -37,33 +33,52 @@ export class AgentRun {
   run(spec: AgentSpec, message: string, env: NodeJS.ProcessEnv, onOutput: (soFar: string) => void, timeoutMs = 11 * 60_000): Promise<RunResult> {
     const started = Date.now();
     return new Promise((resolve) => {
-      const child = spawn(spec.cmd, spec.args, { cwd: spec.cwd, env, windowsHide: true });
+      // On Linux/macOS the agent gets its own process group so Stop can end it and everything it started (pytest...).
+      const child = spawn(spec.cmd, spec.args, { cwd: spec.cwd, env, windowsHide: true, detached: process.platform !== 'win32' });
       this.child = child;
       const out = new StringDecoder('utf8');
       let stdout = '';
       let stderr = '';
+      let done = false;
+      const finish = (code: number | null, extraErr = '') => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        stdout += out.end();
+        resolve({ code, stdout, stderr: stderr + extraErr, ms: Date.now() - started, stopped: this.stopped });
+      };
       const timer = setTimeout(() => this.stop(), timeoutMs);
+      this.onStopped = () => finish(null); // Stop must free the panel now, even if a grandchild still holds the pipes
       child.stdout?.on('data', (b: Buffer) => {
         stdout += out.write(b);
         onOutput(stdout);
       });
       child.stderr?.on('data', (b: Buffer) => (stderr += b.toString('utf8')));
-      child.on('error', (err) => {
-        clearTimeout(timer);
-        resolve({ code: -1, stdout, stderr: `${stderr}\n${err.message}`, ms: Date.now() - started, stopped: this.stopped });
-      });
-      child.on('close', (code) => {
-        clearTimeout(timer);
-        stdout += out.end();
-        resolve({ code, stdout, stderr, ms: Date.now() - started, stopped: this.stopped });
-      });
+      child.on('error', (err) => finish(-1, `\n${err.message}`));
+      child.on('close', (code) => finish(code));
       child.stdin?.end(message, 'utf8');
     });
   }
 
+  private onStopped?: () => void;
+
+  /** Ends the agent and everything it started, then frees the caller straight away. */
   stop(): void {
+    if (this.stopped) return;
     this.stopped = true;
+    const pid = this.child?.pid;
+    if (pid) {
+      if (process.platform === 'win32') execFile('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true }, () => undefined);
+      else {
+        try {
+          process.kill(-pid, 'SIGKILL');
+        } catch {
+          this.child?.kill('SIGKILL');
+        }
+      }
+    }
     this.child?.kill();
+    this.onStopped?.();
   }
 }
 

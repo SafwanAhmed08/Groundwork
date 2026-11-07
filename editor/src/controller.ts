@@ -133,8 +133,16 @@ export class Controller {
         case 'send':
           return await this.send(m.text, m.selection);
         case 'stop':
-          this.run?.stop();
+          if (this.run) {
+            this.session.status = 'Stopping…';
+            this.pushState();
+            this.run.stop();
+          }
           return;
+        case 'openTab':
+          return void (await vscode.commands.executeCommand('groundwork.openGuideTab'));
+        case 'openFile':
+          return await this.openFile(m.file);
         case 'answer':
           return await this.send(m.text);
         case 'hint':
@@ -403,6 +411,11 @@ export class Controller {
 
   stepBy(delta: number): Promise<void> {
     return this.openStep(this.session.currentStep + delta);
+  }
+
+  /** Open a changed file as it is now (a normal editor, not a diff). */
+  async openFile(file: string): Promise<void> {
+    await vscode.window.showTextDocument(toUri(file), { preview: false }).then(undefined, () => undefined);
   }
 
   private async openRef(ref: string): Promise<void> {

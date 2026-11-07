@@ -25,6 +25,7 @@ app.innerHTML = `
       <button data-act="mode" data-mode="strict" id="m-strict">Strict</button>
     </div>
     <span class="pts" id="pts">★ 0</span>
+    ${document.body.dataset.surface === 'tab' ? '' : '<button class="icon-btn" data-act="tab" title="Open as a tab you can drag to any side of the window" aria-label="Open as a tab">⧉</button>'}
   </header>
   <section class="buddy-row">${PIP_SVG}<div class="bubble" id="bubble" aria-live="polite">Hi, I'm Pip. Ask me about this code, or select some code and press Ctrl+Alt+G.</div></section>
   <main id="main"></main>
@@ -35,7 +36,7 @@ app.innerHTML = `
       <button class="btn ghost" data-act="map">Code map</button>
       <button class="btn ghost" data-act="new">New session</button>
       <span class="grow"></span>
-      <button class="btn" id="stop" data-act="stop" hidden>Stop</button>
+      <button class="btn stop" id="stop" data-act="stop" title="Stop the agent (Esc)" hidden>■ Stop</button>
       <button class="btn primary" id="send" data-act="send">Send</button>
     </div>
   </footer>`;
@@ -44,6 +45,7 @@ const input = document.getElementById('input') as HTMLTextAreaElement;
 input.value = saved.draft ?? '';
 input.addEventListener('input', () => vscode.setState({ ...saved, draft: input.value }));
 input.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && session?.busy) send({ type: 'stop' });
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault();
     submit();
@@ -170,7 +172,8 @@ function changesCard(s: Session, turn: number): string {
   const rows = changes
     .map(
       (c) => `<li>${ref(c.file)} <span class="plus">+${c.added}</span> <span class="minus">−${c.removed}</span>
-        <button class="btn sm" data-act="diff" data-turn="${turn}" data-file="${esc(c.file)}">View diff</button></li>`,
+        <span class="row-btns"><button class="btn sm" data-act="openfile" data-file="${esc(c.file)}" title="Open the file as it is now">Open file</button>
+        <button class="btn sm" data-act="diff" data-turn="${turn}" data-file="${esc(c.file)}" title="Before and after, side by side">View diff</button></span></li>`,
     )
     .join('');
   return `<section class="changes"><span class="lbl">Changes</span><ul>${rows}</ul></section>`;
@@ -226,8 +229,13 @@ function render(): void {
   document.getElementById('pts')!.textContent = `★ ${s.points}`;
   document.getElementById('m-lenient')!.classList.toggle('on', s.mode === 'lenient');
   document.getElementById('m-strict')!.classList.toggle('on', s.mode === 'strict');
-  (document.getElementById('send') as HTMLButtonElement).disabled = s.busy || !meta.agentFound;
-  document.getElementById('stop')!.hidden = !s.busy;
+  // While the agent works, Send turns into Stop.
+  const sendBtn = document.getElementById('send') as HTMLButtonElement;
+  sendBtn.disabled = !meta.agentFound;
+  sendBtn.hidden = s.busy;
+  const stopBtn = document.getElementById('stop') as HTMLButtonElement;
+  stopBtn.hidden = !s.busy;
+  stopBtn.disabled = s.status === 'Stopping…';
 
   const missing = meta.agentFound
     ? ''
@@ -265,7 +273,9 @@ document.addEventListener('click', (e) => {
   else if (act === 'back') send({ type: 'stepBy', delta: -1 });
   else if (act === 'hint') send({ type: 'hint' });
   else if (act === 'skip') send({ type: 'skipQuestion' });
-  else if (act === 'diff') send({ type: 'viewDiff', turn: Number(el.dataset.turn), file: el.dataset.file ?? '' });
+  else if (act === 'tab') send({ type: 'openTab' });
+  else if (act === 'openfile') send({ type: 'openFile', file: el.dataset.file ?? '' });
+  else if (act === 'diff')send({ type: 'viewDiff', turn: Number(el.dataset.turn), file: el.dataset.file ?? '' });
   else if (act === 'ref') {
     e.preventDefault();
     send({ type: 'openRef', ref: el.dataset.ref ?? '' });

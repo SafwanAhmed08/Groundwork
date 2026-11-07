@@ -84,7 +84,12 @@ details.persona[open] summary::after { content: '▴'; }
 .did .bad { color: var(--bad); }
 .changes ul { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .changes li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.changes .btn.sm { margin-left: auto; }
+.changes .row-btns { margin-left: auto; display: inline-flex; gap: 4px; }
+.changes .btn.sm { margin-left: 0; }
+.icon-btn { border: 1px solid var(--line); background: none; border-radius: 5px; width: 24px; height: 24px; cursor: pointer; color: var(--muted); line-height: 1; padding: 0; }
+.icon-btn:hover { color: var(--gold); border-color: var(--gold); }
+.btn.stop { background: var(--bad); border-color: var(--bad); color: #fff; font-weight: 600; }
+.btn.stop:disabled { opacity: 0.6; }
 .plus { color: var(--good); font-family: var(--vscode-editor-font-family); font-size: 12px; }
 .minus { color: var(--bad); font-family: var(--vscode-editor-font-family); font-size: 12px; }
 details.full summary { cursor: pointer; color: var(--muted); font-size: 12px; }

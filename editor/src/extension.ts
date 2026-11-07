@@ -6,6 +6,7 @@ import { askAboutSelection } from './editor/askSelection';
 import { PanelHub } from './views/PanelHub';
 import { GuideViewProvider } from './views/GuideViewProvider';
 import { CityPanel } from './views/CityPanel';
+import { GuidePanel } from './views/GuidePanel';
 import { MapPanel } from './views/MapPanel';
 import { ActivityTracker } from './editor/tracker';
 import { Controller } from './controller';
@@ -17,6 +18,11 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   const tracker = new ActivityTracker();
   const controller = new Controller(ctx, effects, hub, tracker);
   const onMessage = (m: ToExt) => void controller.handle(m);
+  /** Bring the Guide forward: the tab if you opened one, otherwise the side panel. */
+  const showGuide = async () => {
+    if (GuidePanel.isOpen) GuidePanel.show(ctx, hub, onMessage);
+    else await vscode.commands.executeCommand('groundwork.guide.focus');
+  };
 
   ctx.subscriptions.push(
     effects,
@@ -28,8 +34,16 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
     vscode.commands.registerCommand('groundwork.ask', async () => {
       const text = await vscode.window.showInputBox({ title: 'Ask Groundwork', placeHolder: 'Why does Place order show a blank page?' });
       if (!text?.trim()) return;
-      await vscode.commands.executeCommand('groundwork.guide.focus');
+      await showGuide();
       await controller.handle({ type: 'send', text });
+    }),
+    vscode.commands.registerCommand('groundwork.showGuide', showGuide),
+    vscode.commands.registerCommand('groundwork.openGuideTab', () => GuidePanel.show(ctx, hub, onMessage)),
+    // Buttons on the diff editor "View diff" opens
+    vscode.commands.registerCommand('groundwork.closeDiff', () => vscode.commands.executeCommand('workbench.action.closeActiveEditor')),
+    vscode.commands.registerCommand('groundwork.openChangedFile', (uri?: vscode.Uri) => {
+      const file = uri?.path.replace(/^\//, '');
+      if (file) return controller.openFile(file);
     }),
     vscode.commands.registerCommand('groundwork.askSelection', () => askAboutSelection(controller)),
     vscode.commands.registerCommand('groundwork.openCity', () => CityPanel.show(ctx, hub, onMessage)),

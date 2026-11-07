@@ -56,6 +56,25 @@
         "title": "Groundwork: Stop the agent"
       },
       {
+        "command": "groundwork.openGuideTab",
+        "title": "Groundwork: Open the Guide as a tab",
+        "icon": "$(link-external)"
+      },
+      {
+        "command": "groundwork.showGuide",
+        "title": "Groundwork: Show the Guide"
+      },
+      {
+        "command": "groundwork.closeDiff",
+        "title": "Groundwork: Close this diff",
+        "icon": "$(close)"
+      },
+      {
+        "command": "groundwork.openChangedFile",
+        "title": "Groundwork: Open the changed file",
+        "icon": "$(go-to-file)"
+      },
+      {
         "command": "groundwork.openMap",
         "title": "Groundwork: Open code map"
       },
@@ -73,6 +92,35 @@
       }
     ],
     "menus": {
+      "view/title": [
+        {
+          "command": "groundwork.openGuideTab",
+          "when": "view == groundwork.guide",
+          "group": "navigation"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "groundwork.openChangedFile",
+          "when": "isInDiffEditor && resourceScheme == groundwork-rev",
+          "group": "navigation@1"
+        },
+        {
+          "command": "groundwork.closeDiff",
+          "when": "isInDiffEditor && resourceScheme == groundwork-rev",
+          "group": "navigation@2"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "groundwork.openChangedFile",
+          "when": "false"
+        },
+        {
+          "command": "groundwork.closeDiff",
+          "when": "false"
+        }
+      ],
       "editor/context": [
         {
           "command": "groundwork.askSelection",
