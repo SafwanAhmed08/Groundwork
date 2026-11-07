@@ -1,9 +1,11 @@
-"""One user message = one call to run(). The order of agents in a turn:
+"""One user message = one Turn: handle() returns the reply, write_side_files() runs after it is delivered.
+
+run() is the CLI wrapper (prints to stdout); acp_mode.py calls handle() directly. The order of agents in a turn:
 
   1. Persona reader (fast)  → who is this, what do they want, may we edit, what's off-limits
   2. Fixer (strong + tools) → investigates, fixes or explains, in the persona's style
   3. Reviewer (fast, if needed) → shortens an over-long reply, removes success claims the tests didn't confirm
-  4. reply printed          → stdout is the user's answer
+  4. reply delivered        → stdout (CLI) or an ACP message chunk
   5. Cartographer (code)    → codemap.json        ┐ side files for the editor,
      Events (code)          → events.jsonl         │ written after the reply so
      Tutor (fast, editor)   → steps.json           │ they never delay it
@@ -17,6 +19,7 @@ import os
 import re
 import sys
 import time
+from dataclasses import dataclass, field
 from typing import Any
 
 from agents.exceptions import MaxTurnsExceeded
@@ -86,20 +89,29 @@ def _polish(reply: str, reading: Reading | None, ctx: TurnContext) -> str:
     return reply
 
 
-def run(message: str) -> int:
-    # One event loop for the whole turn: the model client is tied to the loop it first ran in.
-    return asyncio.run(_run(message))
+@dataclass
+class Turn:
+    """One user message in flight: what handle() learned, kept for write_side_files()."""
+
+    message: str
+    settings: Settings
+    state: State = field(init=False)
+    ctx: TurnContext = field(init=False)
+    started: float = field(default_factory=time.time)
+    box: dict[str, Any] = field(default_factory=dict)
+    reply: str = ""
+
+    def __post_init__(self) -> None:
+        self.state = State(self.settings)
+        self.ctx = TurnContext(workspace=self.settings.workspace)
 
 
-async def _run(message: str) -> int:
-    started = time.time()
-    settings = load_settings()
-    state = State(settings)
-    ctx = TurnContext(workspace=settings.workspace)
-    box: dict[str, Any] = {}
-
+async def handle(turn: Turn) -> str:
+    """Run the agents (and the Reviewer) for one message and return the polished reply. Never raises, except on
+    cancellation."""
+    settings, ctx = turn.settings, turn.ctx
     try:
-        reply = await asyncio.wait_for(_turn(settings, state, message, ctx, box), _budget(settings))
+        reply = await asyncio.wait_for(_turn(settings, turn.state, turn.message, ctx, turn.box), _budget(settings))
     except asyncio.TimeoutError:
         reply = _honest_partial(ctx, "I ran out of time before finishing.")
     except MaxTurnsExceeded:
@@ -111,22 +123,37 @@ async def _run(message: str) -> int:
         print(f"turn failed: {exc!r}", file=sys.stderr)
         reply = _honest_partial(ctx, "Something went wrong on my side.")
 
-    reading: Reading | None = box.get("reading")
-    models: Models | None = box.get("models")
+    reading: Reading | None = turn.box.get("reading")
+    models: Models | None = turn.box.get("models")
     if reading is not None and models is not None and reply and reply != NO_MODEL:
         try:
             reply = await asyncio.wait_for(review(models, reply, reading.persona, ctx), 45)
         except Exception as exc:  # keep the original reply
             print(f"reviewer skipped: {exc!r}", file=sys.stderr)
-    reply = _polish(reply, reading, ctx)
-    sys.stdout.write(reply + "\n")
-    sys.stdout.flush()
+    turn.reply = _polish(reply, reading, ctx)
+    return turn.reply
 
-    # ---- after the reply: side files (never let these fail the turn) ----
+
+async def write_side_files(turn: Turn) -> None:
+    """After the reply has been delivered: history, profile, events, codemap, steps, mayor. Never raises."""
     try:
-        await _after(settings, state, message, reply, ctx, reading, box.get("models"), time.time() - started)
+        await _after(turn.settings, turn.state, turn.message, turn.reply, turn.ctx, turn.box.get("reading"), turn.box.get("models"), time.time() - turn.started)
     except Exception as exc:
         print(f"side files failed: {exc!r}", file=sys.stderr)
+
+
+def run(message: str) -> int:
+    """CLI entry (one process per message): print the reply to stdout, then write the side files."""
+    # One event loop for the whole turn: the model client is tied to the loop it first ran in.
+    return asyncio.run(_run(message))
+
+
+async def _run(message: str) -> int:
+    turn = Turn(message, load_settings())
+    reply = await handle(turn)
+    sys.stdout.write(reply + "\n")
+    sys.stdout.flush()
+    await write_side_files(turn)
     return 0
 
 
