@@ -17,6 +17,17 @@ export function findAgent(ctx: vscode.ExtensionContext): AgentSpec | undefined {
   if (!fs.existsSync(agentFile)) return undefined;
   const python = cfg.get<string>('python')?.trim();
   if (python || process.platform === 'win32') return { cmd: python || 'python', args: [agentFile], cwd: dir, agentFile };
+  // The checked-in vendor directory contains native wheels built for Python 3.12.
+  // Prefer that interpreter explicitly: `/usr/bin/env python3` can resolve to a newer
+  // system Python (for example 3.15) even when `python` in the user's terminal is 3.12.
+  for (const candidate of ['python3.12', 'python']) {
+    try {
+      execFileSync(candidate, ['--version'], { cwd: dir, stdio: 'ignore', windowsHide: true });
+      return { cmd: candidate, args: [agentFile], cwd: dir, agentFile };
+    } catch {
+      // Try the next interpreter available on PATH.
+    }
+  }
   return { cmd: agentFile, args: [], cwd: dir, agentFile };
 }
 

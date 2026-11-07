@@ -46,7 +46,7 @@ files the user put off-limits can't be edited; data files can't be deleted witho
 
 ```bash
 # agent dependencies (local copy; the Docker image builds its own)
-pip install --target vendor -r requirements-agent.txt
+python3.12 -m pip install --target vendor -r requirements-agent.txt
 pip install pytest            # the judged image has it; your machine may not
 # .env holds the team key (MODEL_*). Never print it, commit it elsewhere, or paste it anywhere public.
 ```
@@ -81,6 +81,8 @@ npm run demo        # copies a project to ../../groundwork-demo as a git repo (d
 Then open this repo in VS Code and press **F5** ("Groundwork editor"). In the new window: Groundwork icon in the
 activity bar → ask a question. Select code + **Ctrl+Alt+G** asks about those lines. **Groundwork: Open city** shows
 the city. The extension runs `../agent` with `GROUNDWORK_EDITOR=1` and reads the side files after each message.
+
+The agent dependencies in `vendor/` include a native Python 3.12 wheel. The extension prefers `python3.12` automatically on macOS/Linux. If it has a different name or is not on VS Code's PATH, set `groundwork.python` to its full path in VS Code's `settings.json`.
 
 ## Scoring (kit/evaluator/final_weights.yaml)
 

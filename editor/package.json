@@ -84,7 +84,7 @@
         "groundwork.python": {
           "type": "string",
           "default": "",
-          "description": "Python used to run the agent. Empty: `python` on Windows, run `agent` directly elsewhere."
+          "description": "Python used to run the agent. Empty: Python 3.12, then `python` on macOS/Linux; `python` on Windows."
         },
         "groundwork.mode": {
           "type": "string",
