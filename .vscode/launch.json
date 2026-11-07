@@ -1,0 +1,16 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Groundwork editor (opens ../groundwork-demo)",
+      "type": "extensionHost",
+      "request": "launch",
+      "args": [
+        "--extensionDevelopmentPath=${workspaceFolder}/editor",
+        "${workspaceFolder}/../groundwork-demo"
+      ],
+      "outFiles": ["${workspaceFolder}/editor/dist/**/*.js"],
+      "preLaunchTask": "editor: build"
+    }
+  ]
+}

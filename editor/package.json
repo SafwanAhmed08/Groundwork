@@ -1,0 +1,114 @@
+{
+  "name": "groundwork-editor",
+  "displayName": "Groundwork",
+  "description": "Editor for the Groundwork agent: chat, step-by-step highlights in your code, and a city that grows as you understand it.",
+  "version": "0.0.1",
+  "publisher": "stevehtb",
+  "private": true,
+  "license": "UNLICENSED",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Education",
+    "Other"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "groundwork",
+          "title": "Groundwork",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "groundwork": [
+        {
+          "type": "webview",
+          "id": "groundwork.guide",
+          "name": "Guide"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "groundwork.ask",
+        "title": "Groundwork: Ask a question"
+      },
+      {
+        "command": "groundwork.askSelection",
+        "title": "Ask Groundwork about this"
+      },
+      {
+        "command": "groundwork.openCity",
+        "title": "Groundwork: Open city"
+      },
+      {
+        "command": "groundwork.newSession",
+        "title": "Groundwork: New session"
+      },
+      {
+        "command": "groundwork.stop",
+        "title": "Groundwork: Stop the agent"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "groundwork.askSelection",
+          "when": "editorHasSelection",
+          "group": "navigation@100"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "groundwork.askSelection",
+        "key": "ctrl+alt+g",
+        "mac": "cmd+alt+g",
+        "when": "editorHasSelection"
+      }
+    ],
+    "configuration": {
+      "title": "Groundwork",
+      "properties": {
+        "groundwork.agentPath": {
+          "type": "string",
+          "default": "",
+          "description": "Folder that contains the `agent` file (the team repo). Empty means the folder above this extension."
+        },
+        "groundwork.python": {
+          "type": "string",
+          "default": "",
+          "description": "Python used to run the agent. Empty: `python` on Windows, run `agent` directly elsewhere."
+        },
+        "groundwork.mode": {
+          "type": "string",
+          "enum": [
+            "lenient",
+            "strict"
+          ],
+          "default": "lenient",
+          "description": "Strict: ignoring Pip's check question starts a fire in your city."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && npm run build",
+    "demo": "node scripts/make-demo.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "@types/vscode": "^1.90.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
+  }
+}

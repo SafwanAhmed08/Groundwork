@@ -1,0 +1,109 @@
+/* Uses VS Code's theme colours so the panel matches light and dark themes. Gold is Groundwork's accent. */
+:root {
+  --gold: #f4b740;
+  --gold-soft: rgba(244, 183, 64, 0.14);
+  --good: #4fbf86;
+  --bad: #e5675a;
+  --line: var(--vscode-panel-border, rgba(128, 128, 128, 0.35));
+  --raise: var(--vscode-editorWidget-background, rgba(128, 128, 128, 0.08));
+  --muted: var(--vscode-descriptionForeground, #888);
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0; padding: 0;
+  color: var(--vscode-foreground);
+  background: var(--vscode-sideBar-background, var(--vscode-editor-background));
+  font-family: var(--vscode-font-family); font-size: var(--vscode-font-size, 13px);
+}
+#app { display: flex; flex-direction: column; height: 100vh; }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 1px solid var(--vscode-focusBorder, var(--gold)); outline-offset: 1px; }
+code { font-family: var(--vscode-editor-font-family); font-size: 0.92em; background: var(--raise); padding: 0 3px; border-radius: 3px; }
+.lbl { font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+
+.head { position: relative; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.brand { font-weight: 700; letter-spacing: 0.08em; color: var(--gold); }
+.seg { display: inline-flex; margin-left: auto; border: 1px solid var(--line); border-radius: 5px; padding: 2px; }
+.seg button { border: 0; background: none; padding: 2px 8px; border-radius: 3px; cursor: pointer; color: var(--muted); font-size: 11.5px; }
+.seg button.on { background: var(--raise); color: var(--vscode-foreground); }
+.pts { color: var(--gold); font-weight: 600; font-variant-numeric: tabular-nums; min-width: 48px; text-align: right; }
+.float { position: absolute; right: 14px; top: 6px; color: var(--good); font-weight: 700; animation: floatup 1.2s ease-out forwards; pointer-events: none; }
+@keyframes floatup { to { transform: translateY(-20px); opacity: 0; } }
+
+.buddy-row { display: flex; align-items: flex-end; gap: 8px; padding: 10px 12px 4px; }
+#pip { width: 52px; height: 52px; flex: 0 0 52px; overflow: visible; }
+.p-shell { fill: var(--gold); } .p-visor { fill: #1a1c22; } .p-eye { fill: #7ee2a8; transition: fill 0.2s; }
+.p-arm { stroke: var(--gold); stroke-width: 4; stroke-linecap: round; fill: none; transform-origin: 50px 32px; transition: transform 0.3s; }
+.p-ant { stroke: var(--gold); stroke-width: 2; } .p-tip { fill: #53c7b8; } .p-shadow { fill: rgba(0, 0, 0, 0.25); } .p-foot { fill: #c9922a; }
+.p-bob { animation: bob 2.6s ease-in-out infinite; }
+.p-eyes { transform-origin: 32px 27px; animation: blink 4.5s infinite; }
+@keyframes bob { 50% { transform: translateY(-3px); } }
+@keyframes blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.1); } }
+#pip.m-point .p-arm { transform: rotate(-35deg); }
+#pip.m-cheer .p-bob { animation: cheer 0.5s ease-in-out 3; }
+#pip.m-cheer .p-arm { transform: rotate(-80deg); }
+#pip.m-worry .p-eye { fill: var(--bad); }
+#pip.m-worry .p-bob { animation: shake 0.12s linear 6; }
+#pip.m-think .p-eyes { transform: translateX(3px); animation: none; }
+@keyframes cheer { 50% { transform: translateY(-10px); } }
+@keyframes shake { 25% { transform: translateX(-2px); } 75% { transform: translateX(2px); } }
+.bubble { position: relative; flex: 1; min-width: 0; background: var(--raise); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; line-height: 1.45; margin-bottom: 10px; }
+.bubble.pop { animation: pop 0.25s ease-out; }
+@keyframes pop { from { transform: scale(0.97); opacity: 0.5; } }
+
+#main { flex: 1; overflow-y: auto; padding: 4px 12px 12px; display: flex; flex-direction: column; gap: 10px; }
+.card { border: 1px solid var(--line); border-radius: 8px; padding: 10px; background: var(--raise); }
+.card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.persona .who { display: flex; align-items: baseline; gap: 8px; margin: 4px 0; }
+.persona .conf { color: var(--muted); font-size: 11.5px; }
+.persona ul { margin: 4px 0 0; padding-left: 16px; color: var(--muted); }
+.limits { margin-top: 6px; font-size: 12px; }
+.link { border: 0; background: none; color: var(--vscode-textLink-foreground, var(--gold)); cursor: pointer; padding: 0; }
+
+.steps { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.step { display: flex; gap: 8px; padding: 6px; border-radius: 6px; cursor: pointer; border: 1px solid transparent; }
+.step:hover, .step.cur { border-color: var(--gold); background: var(--gold-soft); }
+.pin { flex: 0 0 18px; height: 18px; border-radius: 50%; background: var(--gold); color: #1d1606; font-size: 11px; font-weight: 700; display: grid; place-items: center; margin-top: 1px; }
+.st-title { font-weight: 600; }
+.st-text { color: var(--muted); margin-top: 2px; line-height: 1.4; }
+.loc { font-family: var(--vscode-editor-font-family); font-size: 11px; color: var(--muted); margin-top: 2px; }
+.check { margin-top: 8px; padding: 8px; border-left: 3px solid var(--gold); background: var(--gold-soft); border-radius: 4px; line-height: 1.45; }
+.check .lbl { display: block; margin-bottom: 2px; }
+
+.chat { display: flex; flex-direction: column; gap: 8px; }
+.msg { padding: 8px 10px; border-radius: 8px; line-height: 1.5; overflow-wrap: anywhere; }
+.msg.user { align-self: flex-end; max-width: 88%; background: var(--vscode-button-background, var(--gold)); color: var(--vscode-button-foreground, #111); white-space: pre-wrap; }
+.msg.user .sel { font-size: 11px; opacity: 0.8; font-family: var(--vscode-editor-font-family); margin-bottom: 2px; }
+.msg.agent { background: var(--raise); border: 1px solid var(--line); }
+.msg.agent p { margin: 0 0 6px; } .msg.agent p:last-child { margin-bottom: 0; }
+.msg.agent ul, .msg.agent ol { margin: 4px 0 6px; padding-left: 18px; }
+.msg.agent pre { background: var(--vscode-textCodeBlock-background, rgba(0, 0, 0, 0.2)); padding: 6px 8px; border-radius: 5px; overflow-x: auto; margin: 4px 0 6px; }
+.msg.agent pre code { background: none; padding: 0; }
+a.ref { color: var(--vscode-textLink-foreground, var(--gold)); font-family: var(--vscode-editor-font-family); font-size: 0.92em; text-decoration: none; border-bottom: 1px dotted currentColor; }
+.typing i { display: inline-block; width: 6px; height: 6px; margin-right: 3px; border-radius: 50%; background: var(--muted); animation: typing 1s infinite; }
+.typing i:nth-child(2) { animation-delay: 0.15s; } .typing i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes typing { 50% { opacity: 0.2; } }
+
+.empty p { margin: 4px 0; color: var(--muted); }
+.chip { display: block; width: 100%; text-align: left; margin-top: 4px; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); background: none; cursor: pointer; }
+.chip:hover { border-color: var(--gold); }
+.status { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--gold); animation: typing 1s infinite; }
+.fb { border-radius: 6px; padding: 8px 10px; line-height: 1.45; }
+.fb.no { background: rgba(229, 103, 90, 0.12); color: var(--bad); }
+
+.composer { border-top: 1px solid var(--line); padding: 8px 12px 10px; display: flex; flex-direction: column; gap: 6px; }
+.composer textarea {
+  width: 100%; resize: vertical; min-height: 54px; padding: 6px 8px; border-radius: 6px; font: inherit;
+  color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, var(--line));
+}
+.composer textarea:focus { outline: none; border-color: var(--vscode-focusBorder, var(--gold)); }
+.row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.grow { flex: 1; }
+.btn { border: 1px solid var(--line); background: var(--raise); border-radius: 5px; padding: 4px 10px; cursor: pointer; }
+.btn.primary { background: var(--vscode-button-background, var(--gold)); color: var(--vscode-button-foreground, #111); border-color: transparent; }
+.btn.ghost { background: none; }
+.btn:disabled { opacity: 0.45; cursor: default; }
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

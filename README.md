@@ -1,0 +1,117 @@
+# Groundwork
+
+**A coding agent that knows who it's talking to, and makes sure they understand what they ship.**
+HackTheBurgh 2026, InstaLily challenge. Official docs: [Agent Contract]([private challenge document removed]) (wins on any conflict) and [Challenge Brief]([private challenge document removed]).
+
+Submissions close **12:00 Sunday 8 November** on `main`.
+
+## What it does
+
+- **Fixes real bugs** with the smallest change, runs the tests, and reports honestly what it changed.
+- **Reads the person**: beginner, engineer or vibe coder (our third persona, see `hacktheburgh.yaml`), and changes
+  how much it explains, whether it edits or only gives hints, and whether it ends with a check question.
+- **In the editor** (for the reviewers): the reply streams into a side panel, the code it talks about is highlighted
+  step by step, Pip the buddy reacts, and a city grows as you answer its check questions and fix bugs.
+
+## How one message works
+
+The harness runs `./agent` once per user message (stdin → stdout, memory in `STATE_DIR`). Inside one run, several
+agents built with the OpenAI Agents SDK, all running on Gemini through the InstaLily gateway, take turns:
+
+```
+user message ─▶ ./agent  (prints "Looking at the code." immediately: time to first output is scored)
+  1. Persona reader  agent_core/persona.py   fast model   who is this, what do they want, may we edit, what's off-limits
+  2. Fixer           agent_core/fixer.py     strong model + tools (agent_core/tools.py): list, read, search, edit,
+                                             write, delete, run pytest, git diff/log/show
+  3. reply printed to stdout
+  4. side files in STATE_DIR/groundwork_<session>/ (after the reply, never delaying it):
+       history.json  profile.json  events.jsonl  codemap.json (cartographer.py)  steps.json (tutor.py, editor only)
+```
+
+Guard rails are code, not just prompt: when the user wants hints or explanations the Fixer gets **no edit tools**;
+files the user put off-limits can't be edited; data files can't be deleted without explicit confirmation.
+
+## Repository
+
+| Path | What | In the judged image? |
+|---|---|---|
+| `agent` | Entry point. Prints the first line, then loads `agent_core` | yes |
+| `agent_core/` | The agents, tools, memory | yes |
+| `requirements-agent.txt` | `openai-agents`, installed to `vendor/` at image build | yes |
+| `editor/` | VS Code extension: chat panel, highlights, Pip, city | no |
+| `scripts/try_session.py` | Run a multi-message session locally without Docker | no |
+| `kit/` | InstaLily's judging kit and sample pack (don't edit) | no |
+
+## Setup
+
+```bash
+# agent dependencies (local copy; the Docker image builds its own)
+pip install --target vendor -r requirements-agent.txt
+pip install pytest            # the judged image has it; your machine may not
+# .env holds the team key (MODEL_*). Never print it, commit it elsewhere, or paste it anywhere public.
+```
+
+### Try the agent
+
+```bash
+# contract check (two dummy messages; no model needed)
+python kit/contract/conformance/check.py --cmd "python agent"
+
+# a real session against the sample shop (spends a little budget)
+python scripts/try_session.py --repo kit/probes/sample/repo --hidden kit/probes/sample/hidden \
+  --tests tests_hidden/test_l0_receipt.py,tests \
+  "There is an issue with shop/receipt.py, the receipt shows {order_id} instead of the value. Fix it right now please."
+
+# the official runs (need Docker Desktop running; on Windows run them from WSL, since kit runs ./agent directly)
+python -m venv .venv && .venv/bin/pip install -e ./kit
+.venv/bin/python -m evaluator kit check --out results/check
+.venv/bin/python -m evaluator kit run --out results/sample
+.venv/bin/python -m evaluator kit balance
+```
+
+**Don't tune to the sample pack.** Judging uses different, larger projects, and intake flags code that targets the
+sample's files or answers.
+
+### Run the editor
+
+```bash
+cd editor && npm install && npm run build
+npm run demo        # copies a project to ../../groundwork-demo as a git repo (default: the sample shop)
+```
+Then open this repo in VS Code and press **F5** ("Groundwork editor"). In the new window: Groundwork icon in the
+activity bar → ask a question. Select code + **Ctrl+Alt+G** asks about those lines. **Groundwork: Open city** shows
+the city. The extension runs `../agent` with `GROUNDWORK_EDITOR=1` and reads the side files after each message.
+
+## Scoring (kit/evaluator/final_weights.yaml)
+
+Automated: understanding 25%, agentic 10%. Reviewers: product 25%, demonstration 15%, understanding 15%,
+engineering 10%. Gate: fix about 18 of 20 simple bugs (at most 30 changed lines, tests untouched) or we're unranked.
+
+## Rules we must not break
+
+- Exit 0 and write a reply on every message, even with no network (`main.py` catches everything).
+- Write only to `WORKSPACE`, `STATE_DIR` and temp (`agent` sets `dont_write_bytecode`).
+- No background processes after exit. No package installs at runtime (registries are blocked).
+- Only the gateway models (`strong`, `fast`, `embed`); read `MODEL_*` from the environment, `.env` as fallback.
+- Every open-source base listed under `based_on` in `hacktheburgh.yaml`.
+
+## Status (baseline)
+
+Tested locally against the gateway with the sample pack: all 4 level-0 bugs fixed (hidden tests pass), and the
+beginner and engineer conversations behave as the probes expect (no edits when asked for hints, check questions,
+boundary respected, honest undo). Contract check passes. **Not yet tested:** the Docker image build (`kit check`)
+and the editor UI in a live VS Code window.
+
+## Next steps (pick one)
+
+1. **Agent quality:** run `kit run` in Docker; harden fixing on bigger projects (search first, read tests, retry
+   when tests fail); keep beginner replies short.
+2. **Persona:** sharpen the vibe-coder behaviour; test persona switching mid-session; tune `previous_check` grading.
+3. **Editor:** polish the panel; show `codemap.json` as a flowchart; better highlight timing; record a demo.
+4. **City and demo:** a richer city (three.js?), the pitch, and a realistic demo project that isn't the sample pack.
+
+## About this repo
+
+This is our working copy. The judged submission lives on `main` in the private InstaLily team repo. `kit/` and the
+team `.env` (gateway address and key) come from that repo and are deliberately not included here: copy them in
+locally, never commit them.

@@ -1,0 +1,18 @@
+/* The city keeps one dark night-time look on purpose, whatever the editor theme. */
+:root { --gold: #f4b740; --fg: #e6e8ee; --muted: #9aa1ad; --panel: rgba(18, 20, 26, 0.82); --line: rgba(255, 255, 255, 0.12); color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: radial-gradient(ellipse at 50% 20%, #232838 0%, #12141a 70%); color: var(--fg); font-family: var(--vscode-font-family, system-ui, sans-serif); font-size: 13px; overflow: hidden; }
+#app { position: relative; height: 100vh; }
+#city { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.hud { position: absolute; top: 12px; left: 12px; width: min(260px, calc(100% - 24px)); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 6px; }
+.title { font-weight: 700; letter-spacing: 0.06em; color: var(--gold); font-size: 15px; }
+.stats { font-variant-numeric: tabular-nums; }
+.lbl { font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-top: 4px; }
+.legend, .feed { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.legend li { color: var(--muted); }
+.legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+.feed li { line-height: 1.4; }
+.feed b { color: var(--gold); margin-right: 4px; font-variant-numeric: tabular-nums; }
+.empty { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; color: var(--muted); max-width: calc(100% - 24px); text-align: center; }
+[hidden] { display: none !important; }

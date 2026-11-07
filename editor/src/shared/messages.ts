@@ -1,0 +1,32 @@
+// Messages between the extension and the webviews.
+// Rule: the extension owns all state. Webviews send actions; the extension sends back the whole session.
+import type { Anchor, Mode, Session } from './types';
+
+/** webview → extension */
+export type ToExt =
+  | { type: 'ready' }
+  | { type: 'send'; text: string; selection?: Anchor }
+  | { type: 'stop' }
+  | { type: 'openStep'; index: number }
+  /** hover (open: false) highlights only if the file is visible; click (open: true) opens it */
+  | { type: 'hoverAnchor'; anchor?: Anchor; open?: boolean }
+  /** a file reference in a reply, e.g. "shop/orders.py" or "shop/orders.py:14" */
+  | { type: 'openRef'; ref: string }
+  | { type: 'replay' }
+  | { type: 'setMode'; mode: Mode }
+  | { type: 'openCity' }
+  | { type: 'newSession' };
+
+export type BuddyMood = 'idle' | 'point' | 'cheer' | 'worry' | 'think';
+
+export type Meta = {
+  /** false when ./agent can't be found; the panel then shows how to set groundwork.agentPath */
+  agentFound: boolean;
+  agentPath: string;
+};
+
+/** extension → webviews */
+export type ToPanel =
+  | { type: 'state'; session: Session; meta: Meta }
+  | { type: 'buddy'; mood: BuddyMood; text: string }
+  | { type: 'reward'; points: number; reason: string };

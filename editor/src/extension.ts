@@ -1,0 +1,39 @@
+// Entry point: wires the editor effects, panels, commands and the controller that runs ./agent.
+import * as vscode from 'vscode';
+import type { ToExt } from './shared/messages';
+import { EditorEffects } from './editor/effects';
+import { askAboutSelection } from './editor/askSelection';
+import { PanelHub } from './views/PanelHub';
+import { GuideViewProvider } from './views/GuideViewProvider';
+import { CityPanel } from './views/CityPanel';
+import { Controller } from './controller';
+
+export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
+  const hub = new PanelHub();
+  const effects = new EditorEffects(ctx);
+  await effects.init();
+  const controller = new Controller(ctx, effects, hub);
+  const onMessage = (m: ToExt) => void controller.handle(m);
+
+  ctx.subscriptions.push(
+    effects,
+    vscode.window.registerWebviewViewProvider(GuideViewProvider.id, new GuideViewProvider(ctx, hub, onMessage), {
+      webviewOptions: { retainContextWhenHidden: true },
+    }),
+    vscode.commands.registerCommand('groundwork.ask', async () => {
+      const text = await vscode.window.showInputBox({ title: 'Ask Groundwork', placeHolder: 'Why does Place order show a blank page?' });
+      if (!text?.trim()) return;
+      await vscode.commands.executeCommand('groundwork.guide.focus');
+      await controller.handle({ type: 'send', text });
+    }),
+    vscode.commands.registerCommand('groundwork.askSelection', () => askAboutSelection(controller)),
+    vscode.commands.registerCommand('groundwork.openCity', () => CityPanel.show(ctx, hub, onMessage)),
+    vscode.commands.registerCommand('groundwork.newSession', () => controller.handle({ type: 'newSession' })),
+    vscode.commands.registerCommand('groundwork.stop', () => controller.handle({ type: 'stop' })),
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration('groundwork')) controller.pushState();
+    }),
+  );
+}
+
+export function deactivate(): void {}

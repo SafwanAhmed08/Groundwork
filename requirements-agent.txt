@@ -1,0 +1,3 @@
+# Installed into /agent/vendor at image build time (package registries are blocked while the agent runs).
+# Kept out of the system site-packages so the judged projects keep the base image's pydantic/httpx versions.
+openai-agents==0.24.0

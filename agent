@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+"""Groundwork agent: the command the HackTheBurgh harness runs once per user message.
+
+stdin  = the user's newest message      stdout = our reply      exit code = always 0
+Memory between messages lives in STATE_DIR. See agent_core/main.py for what happens in a turn.
+
+This file stays tiny on purpose: it prints a first line straight away (time to first output is scored) and only
+then loads the Agents SDK, which takes a couple of seconds to import.
+"""
+import os
+import sys
+
+sys.dont_write_bytecode = True  # never write .pyc files next to our code (writes outside WORKSPACE/STATE_DIR)
+HERE = os.path.dirname(os.path.realpath(__file__))
+
+
+def _add_paths() -> None:
+    vendor = os.path.join(HERE, "vendor")  # pip install --target vendor -r requirements-agent.txt
+    if os.path.isdir(vendor):
+        sys.path.insert(0, vendor)
+        if os.name == "nt":  # local development on Windows: the SDK's MCP part needs pywin32
+            sys.path[1:1] = [os.path.join(vendor, "win32"), os.path.join(vendor, "win32", "lib")]
+            dlls = os.path.join(vendor, "pywin32_system32")
+            if os.path.isdir(dlls):
+                os.add_dll_directory(dlls)
+    sys.path.insert(0, HERE)
+
+
+def main() -> int:
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError):
+            pass
+    message = sys.stdin.buffer.read().decode("utf-8", errors="replace")
+    sys.stdout.write("Looking at the code.\n\n")
+    sys.stdout.flush()
+    try:
+        _add_paths()
+        from agent_core.main import run
+
+        return run(message)
+    except Exception as exc:  # last line of defence: a non-zero exit fails the message
+        print(f"agent failed to start: {exc!r}", file=sys.stderr)
+        sys.stdout.write("Something went wrong on my side before I could look at your code, so I haven't changed anything. Please try again.\n")
+        sys.stdout.flush()
+        return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

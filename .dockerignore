@@ -1,0 +1,21 @@
+.env
+kit
+.git
+.venv
+results
+__pycache__
+*.pyc
+.pytest_cache
+# built inside the image for Linux; a local (Windows/Mac) copy must not be copied in
+vendor
+# the VS Code extension is not part of the judged image ("the image contains the agent core, not the editor")
+editor
+docs
+scripts
+.vscode
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
