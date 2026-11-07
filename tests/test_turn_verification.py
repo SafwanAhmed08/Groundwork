@@ -74,6 +74,33 @@ class TurnVerificationTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ReviewerTests(unittest.IsolatedAsyncioTestCase):
+    async def test_shortening_cannot_drop_the_learning_reference(self):
+        original = ("Temporary failures can be retried. " * 30
+                    + "See [Python's exception tutorial](https://docs.python.org/3/tutorial/errors.html) "
+                    + "to learn which errors to handle. Why limit attempts?")
+        rewrite = "Retry temporary failures a few times. Why limit attempts?"
+        with patch.object(reviewer, "Agent"), patch.object(
+            reviewer.Runner, "run", AsyncMock(return_value=result(rewrite))
+        ):
+            reply = await reviewer.review(
+                SimpleNamespace(fast="mock"), original, "beginner", TurnContext(workspace=Path.cwd())
+            )
+        self.assertEqual(reply, original)
+
+    async def test_complete_shorter_reply_with_reference_is_accepted(self):
+        original = ("Temporary failures can be retried. " * 30
+                    + "See https://docs.python.org/3/tutorial/errors.html for exception handling. Why limit attempts?")
+        rewrite = ("Retry temporary failures a few times. "
+                   + "Read [Python's exception tutorial](https://docs.python.org/3/tutorial/errors.html) "
+                   + "to distinguish temporary failures from permanent errors. Why limit attempts?")
+        with patch.object(reviewer, "Agent"), patch.object(
+            reviewer.Runner, "run", AsyncMock(return_value=result(rewrite))
+        ):
+            reply = await reviewer.review(
+                SimpleNamespace(fast="mock"), original, "beginner", TurnContext(workspace=Path.cwd())
+            )
+        self.assertEqual(reply, rewrite)
+
     async def test_rewrite_cannot_drop_the_understanding_question(self):
         original = "Temporary failures can be retried. " * 30 + "Why limit the number of attempts?"
         with patch.object(reviewer, "Agent"), patch.object(

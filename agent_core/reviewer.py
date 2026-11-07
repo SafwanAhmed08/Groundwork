@@ -16,6 +16,7 @@ from .tools import TurnContext
 
 # Ignore code blocks when measuring prose length.
 _FENCED = re.compile(r"```.*?```", re.DOTALL)
+_URL = re.compile(r"https?://[^\s<>()\[\]`]+")
 CLAIMS_SUCCESS = re.compile(r"\b(fixed|resolved|all tests pass|tests pass|works now|done)\b", re.IGNORECASE)
 WORD_LIMITS = {"beginner": 100, "engineer": 60, "vibe_coder": 170}
 # The gateway counts reasoning against max_tokens too. A short reply still needs
@@ -39,6 +40,10 @@ def word_count(text: str) -> int:
     return len(_FENCED.sub(" ", text).split())
 
 
+def resource_urls(text: str) -> set[str]:
+    return {url.rstrip(".,;") for url in _URL.findall(text)}
+
+
 def unverified_claim(reply: str, ctx: TurnContext) -> bool:
     if not CLAIMS_SUCCESS.search(reply):
         return False
@@ -49,7 +54,7 @@ INSTRUCTIONS = """You edit a coding assistant's reply before the user sees it. R
 Keep the direct answer, root cause, actual change or no-change statement, and test result. Retain one useful code
 location, not every repeated reference. Remove secondary detail to meet the length target; never cut a sentence.
 When reviewing someone's attempt, preserve what they got right and the actual mistake. For a learning request,
-preserve the next reading topic or resource if present. Preserve the final understanding question as the last
+preserve a useful reading reference, its URL if present, and why it helps. Preserve the final understanding question as the last
 sentence. Don't add new facts or code. Plain words, short sentences, no filler or em dashes."""
 
 
@@ -72,6 +77,8 @@ async def review(models: Models, reply: str, persona: str, ctx: TurnContext) -> 
     result = await Runner.run(agent, f"{' '.join(asks)}\n\nREPLY:\n{reply}", max_turns=1)
     edited = str(result.final_output or "").strip()
     lost_question = reply.rstrip().endswith("?") and not edited.rstrip().endswith("?")
-    if not reply_is_complete(edited) or lost_question or (claim and CLAIMS_SUCCESS.search(edited)):
+    original_urls = resource_urls(reply)
+    lost_resource = bool(original_urls) and not original_urls.intersection(resource_urls(edited))
+    if not reply_is_complete(edited) or lost_question or lost_resource or (claim and CLAIMS_SUCCESS.search(edited)):
         return reply if not claim else CLAIMS_SUCCESS.sub("changed", reply)
     return edited
