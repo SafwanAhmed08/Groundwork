@@ -26,7 +26,12 @@ export function districtFor(file?: string): string {
   return parts[0];
 }
 
-const mainFile = (e: AgentEvent) => e.files_changed[0] ?? e.files_read[0];
+/** Only source code builds the city; READMEs, data and config files don't get their own district. */
+const CODE = /\.(py|pyi|ts|tsx|js|jsx|mjs|go|rs|java|kt|rb|php|cs|swift|vue|svelte|sql)$/i;
+export const isCode = (file: string) => CODE.test(file);
+
+const mainFile = (e: AgentEvent) =>
+  e.files_changed.find(isCode) ?? e.files_read.find(isCode) ?? e.files_changed[0] ?? e.files_read[0];
 
 export function computeCity(
   events: AgentEvent[],
@@ -60,7 +65,7 @@ export function computeCity(
   const seenFiles = new Set<string>();
   for (const ev of editorEvents) {
     for (const f of ev.files) {
-      if (f.seconds < 30 || seenFiles.has(f.file)) continue;
+      if (f.seconds < 30 || seenFiles.has(f.file) || !isCode(f.file)) continue;
       seenFiles.add(f.file);
       award(ev.turn, POINTS.selfExplored, `Read ${f.file} on your own`);
       buildings.push({ id: `e${ev.turn}-${f.file}`, district: districtFor(f.file), size: 'small', kind: 'tree', turn: ev.turn, label: 'Explored on your own' });
@@ -102,10 +107,10 @@ export function computeCity(
       if (e.edited && e.files_changed.length) {
         const tested = e.tests.length > 0 && e.tests[e.tests.length - 1].ok;
         award(e.turn, tested ? POINTS.fixedTested : POINTS.fixedUntested, tested ? 'Fixed, and the tests pass' : 'Changed code (not tested)');
-        build(e.turn, districtFor(e.files_changed[0]), tested ? 'full' : 'small', tested ? 'Fixed' : 'Untested change');
-      } else if (e.files_read.length) {
+        build(e.turn, districtFor(mainFile(e)), tested ? 'full' : 'small', tested ? 'Fixed' : 'Untested change');
+      } else if (e.files_read.some(isCode)) {
         award(e.turn, POINTS.explored, 'Explored the code');
-        build(e.turn, districtFor(e.files_read[0]), 'small', 'Explored', 'tree');
+        build(e.turn, districtFor(mainFile(e)), 'small', 'Explored', 'tree');
       }
     });
 

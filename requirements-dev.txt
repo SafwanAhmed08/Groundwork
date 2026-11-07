@@ -1,0 +1,14 @@
+# Local development: the judging kit and pytest, in one virtual environment.
+#
+#   python3 -m venv .venv
+#   .venv/bin/pip install -r requirements-dev.txt          (Windows: .venv\Scripts\pip install -r requirements-dev.txt)
+#   pip install --target vendor -r requirements-agent.txt  (the agent's own packages, kept separate, see below)
+#
+# Then run the kit and the agent with .venv/bin/python, so the agent and the kit's verifier both find pytest.
+#
+# Why the agent's packages aren't here: openai-agents needs newer pydantic/httpx than the judged projects pin
+# (kit/evaluator/runner/docker/codebase-requirements.txt). The agent loads them from vendor/ instead, exactly like
+# the Docker image does, so the two never clash.
+
+-e ./kit          # kit check / kit run / kit balance
+pytest==9.1.1     # same version as the judging image

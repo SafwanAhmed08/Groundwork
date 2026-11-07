@@ -12,12 +12,15 @@ const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const app = document.getElementById('app')!;
 app.innerHTML = `
   <canvas id="city" aria-label="Your city"></canvas>
-  <aside class="hud">
+  <aside class="hud" id="hud">
     <div class="title">Your city</div>
     <div class="stats" id="stats"></div>
     <ul class="legend" id="legend"></ul>
-    <div class="lbl">What happened</div>
-    <ul class="feed" id="feed"></ul>
+    <button class="news-toggle" id="newsToggle">News ▾</button>
+    <div class="news" id="news">
+      <div class="lbl">What happened</div>
+      <ul class="feed" id="feed"></ul>
+    </div>
   </aside>
   <div class="empty" id="empty">Answer Pip's check questions and fix bugs to build your first buildings.</div>
   <div class="tip" id="tip" hidden></div>`;
@@ -26,7 +29,14 @@ const canvas = document.getElementById('city') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d')!;
 
 const HUES = [172, 262, 38, 205, 330, 95];
-const HEIGHT: Record<BuildingSize, number> = { kiosk: 0.35, small: 0.75, full: 1.25, landmark: 2.3 };
+const HEIGHT: Record<BuildingSize, number> = { kiosk: 0.45, small: 0.95, full: 1.5, landmark: 2.6 };
+const hud = document.getElementById('hud')!;
+/** Narrow tab: the info panel becomes a slim bar on top and the city uses the space below it. */
+const isCompact = () => canvas.clientWidth < 900;
+document.getElementById('newsToggle')!.addEventListener('click', () => {
+  hud.classList.toggle('open');
+  kick();
+});
 
 let buildings: Building[] = [];
 let districts: string[] = [];
@@ -54,11 +64,16 @@ function layout() {
   const w = canvas.clientWidth;
   const h = canvas.clientHeight;
   const { ni, nj } = grid();
-  const hud = w > 900 ? 280 : 0; // keep clear of the panel on the left
+  const compact = isCompact();
+  hud.classList.toggle('compact', compact);
+  const left = compact ? 0 : 280; // keep clear of the info panel
+  const top = compact ? hud.offsetHeight + 20 : 0;
+  const aw = w - left;
+  const ah = h - top;
   const span = (ni + nj) / 2;
-  const tw = Math.min(((w - hud) * 0.86) / span, (h * 0.86) / (span / 2 + 3));
+  const tw = Math.min((aw * 0.86) / span, (ah * 0.86) / (span / 2 + 3));
   const th = tw / 2;
-  return { w, h, tw, th, ni, nj, ox: hud + (w - hud) / 2 - ((ni - nj) * tw) / 4, oy: (h - (span * th + 3 * tw)) / 2 + 3 * tw };
+  return { w, h, tw, th, ni, nj, ox: left + aw / 2 - ((ni - nj) * tw) / 4, oy: top + (ah - (span * th + 3 * tw)) / 2 + 3 * tw };
 }
 
 function poly(pts: [number, number][], fill: string) {
@@ -71,7 +86,9 @@ function poly(pts: [number, number][], fill: string) {
 const hsl = (h: number, s: number, l: number, a = 1) => `hsla(${h},${s}%,${Math.max(0, Math.min(100, l))}%,${a})`;
 const easeBack = (p: number) => 1 + 2.70158 * Math.pow(p - 1, 3) + 1.70158 * Math.pow(p - 1, 2);
 
-function draw(now: number) {
+function draw() {
+  // Use the real clock, not the frame timestamp: frames can be delayed or throttled (e.g. a background tab).
+  const now = performance.now();
   const L = layout();
   const dpr = devicePixelRatio || 1;
   if (canvas.width !== Math.round(L.w * dpr) || canvas.height !== Math.round(L.h * dpr)) {
@@ -119,7 +136,7 @@ function draw(now: number) {
   for (const { b, d, i, j } of placed) {
     const { x, y } = pos(i, j);
     const t0 = born.get(b.id) ?? now;
-    const p = RM ? 1 : Math.min(1, (now - t0) / 650);
+    const p = RM ? 1 : Math.max(0, Math.min(1, (now - t0) / 650));
     if (p < 1) animating = true;
     if (b.kind === 'tree') drawTree(x, y, L.tw, easeBack(p));
     else drawBuilding(x, y, L, HUES[d % 6], b, easeBack(p), now);
@@ -133,8 +150,8 @@ function draw(now: number) {
 }
 
 function drawBuilding(cx: number, cy: number, L: ReturnType<typeof layout>, hue: number, b: Building, grow: number, now: number) {
-  const a = (L.tw / 2) * 0.62;
-  const bb = (L.th / 2) * 0.62;
+  const a = (L.tw / 2) * 0.72;
+  const bb = (L.th / 2) * 0.72;
   const H = Math.max(1, HEIGHT[b.size] * L.tw * grow);
   const sat = b.onFire ? 10 : 55;
   const l = b.onFire ? 26 : 52;
@@ -168,10 +185,14 @@ function drawBuilding(cx: number, cy: number, L: ReturnType<typeof layout>, hue:
 
 function drawTree(cx: number, cy: number, tw: number, s: number) {
   ctx.fillStyle = '#6b4a2b';
-  ctx.fillRect(cx - tw / 30, cy - (tw / 5) * s, tw / 15, (tw / 5) * s);
+  ctx.fillRect(cx - tw / 26, cy - (tw / 4) * s, tw / 13, (tw / 4) * s);
   ctx.fillStyle = 'hsl(140,38%,36%)';
   ctx.beginPath();
-  ctx.arc(cx, cy - (tw / 3) * s, (tw / 6) * s, 0, 7);
+  ctx.arc(cx, cy - (tw / 2.6) * s, (tw / 4.6) * s, 0, 7);
+  ctx.fill();
+  ctx.fillStyle = 'hsl(140,42%,48%)';
+  ctx.beginPath();
+  ctx.arc(cx - tw / 14, cy - (tw / 2.3) * s, (tw / 10) * s, 0, 7);
   ctx.fill();
 }
 
@@ -187,9 +208,14 @@ function drawFire(cx: number, cy: number, tw: number, t: number) {
   }
 }
 
+let finalFrame: ReturnType<typeof setTimeout> | undefined;
 function kick() {
   if (!raf) raf = requestAnimationFrame(draw);
+  // Safety net: whatever happens to animation frames, draw the finished city once the grow animation is over.
+  clearTimeout(finalFrame);
+  finalFrame = setTimeout(draw, 800);
 }
+document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && kick());
 
 function render(s: Session) {
   const now = performance.now();
@@ -198,7 +224,10 @@ function render(s: Session) {
   districts = [...new Set(s.city.map((b) => b.district))];
   const fires = s.city.filter((b) => b.onFire).length;
   const count = s.city.filter((b) => b.kind === 'building').length;
-  document.getElementById('stats')!.textContent = `★ ${s.points} · ${count} buildings · ${fires} ${fires === 1 ? 'fire' : 'fires'}`;
+  const trees = s.city.filter((b) => b.kind === 'tree').length;
+  const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
+  document.getElementById('stats')!.textContent =
+    `★ ${s.points} · ${n(count, 'building', 'buildings')} · ${n(trees, 'tree', 'trees')} · ${n(fires, 'fire', 'fires')}`;
   document.getElementById('legend')!.innerHTML = districts
     .map((d, i) => `<li><i style="background:${hsl(HUES[i % 6], 55, 52)}"></i>${d}/</li>`)
     .join('');

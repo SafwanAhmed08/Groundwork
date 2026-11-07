@@ -40,6 +40,7 @@ files the user put off-limits can't be edited; data files can't be deleted witho
 | `agent` | Entry point. Prints the first line, then loads `agent_core` | yes |
 | `agent_core/` | The agents, tools, memory | yes |
 | `requirements-agent.txt` | `openai-agents`, installed to `vendor/` at image build | yes |
+| `requirements-acp.txt` | ACP SDK for `./agent --acp` (JetBrains Air), installed to `vendor/` by hand | no |
 | `editor/` | VS Code extension: chat panel, highlights, Pip, city | no |
 | `scripts/try_session.py` | Run a multi-message session locally without Docker | no |
 | `kit/` | InstaLily's judging kit and sample pack (don't edit) | no |
@@ -47,11 +48,13 @@ files the user put off-limits can't be edited; data files can't be deleted witho
 ## Setup
 
 ```bash
-# agent dependencies (local copy; the Docker image builds its own)
-pip install --target vendor -r requirements-agent.txt
-pip install pytest            # the judged image has it; your machine may not
+python3 -m venv .venv
+.venv/bin/pip install -r requirements-dev.txt          # kit + pytest (Windows: .venv\Scripts\pip ...)
+.venv/bin/pip install --target vendor -r requirements-agent.txt   # the agent's packages (kept separate on purpose)
 # .env holds the team key (MODEL_*). Never print it, commit it elsewhere, or paste it anywhere public.
 ```
+Use `.venv/bin/python` for everything below. Without pytest in that environment, `kit run` reports every bug as
+unfixed ("No module named pytest") even when the fix is right.
 
 ### Try the agent
 
@@ -86,6 +89,37 @@ activity bar → ask a question. After the reply, the walkthrough plays through 
 check question. Select code + **Ctrl+Alt+G** asks about those lines. **Open city** shows the city.
 The extension runs `../agent` with `GROUNDWORK_EDITOR=1` and reads the side files after each message.
 On Windows, set `groundwork.python` to a Python that has pytest, with forward slashes (`C:/.../python.exe`).
+
+### Run in JetBrains Air
+
+`./agent --acp` runs Groundwork as one long-running [Agent Client Protocol](https://agentclientprotocol.com) server
+(JSON-RPC over stdio) instead of one process per message. Local only: the ACP SDK is not in
+`requirements-agent.txt` or the Dockerfile, and the judged `./agent` behaves exactly as before.
+
+After [Setup](#setup) (which gives `.venv` with pytest), add the ACP SDK to `vendor/` with that same Python, so the
+compiled wheels match it:
+
+```bash
+.venv/bin/pip install --target vendor -r requirements-agent.txt -r requirements-acp.txt
+```
+
+Add an entry to `~/.jetbrains/acp.json` (create the file if it doesn't exist; on Windows `%USERPROFILE%\.jetbrains\acp.json`).
+Both paths must be absolute:
+
+```json
+{
+  "agent_servers": {
+    "Groundwork": {
+      "command": "/absolute/path/to/SteveHTB/.venv/bin/python",
+      "args": ["/absolute/path/to/SteveHTB/agent", "--acp"]
+    }
+  }
+}
+```
+
+Restart Air and pick **Groundwork**. Each new session works in the folder Air opens (the `cwd` it sends) and keeps
+its memory in `~/.groundwork/acp/<session id>/`. The model key still comes from this repo's `.env`. Logs go to
+stderr; stdout carries protocol messages only.
 
 ## Scoring (kit/evaluator/final_weights.yaml)
 

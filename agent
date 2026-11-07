@@ -26,12 +26,26 @@ def _add_paths() -> None:
     sys.path.insert(0, HERE)
 
 
+def _acp() -> int:
+    """`./agent --acp`: long-running Agent Client Protocol server for JetBrains Air (local only, not judged).
+    stdout carries protocol messages only, so no first line here; errors go to stderr."""
+    try:
+        _add_paths()
+        from agent_core.acp_mode import main as acp_main
+    except ImportError as exc:
+        print(f"ACP mode needs the ACP SDK: pip install --target vendor -r requirements-acp.txt ({exc!r})", file=sys.stderr)
+        return 1
+    return acp_main()
+
+
 def main() -> int:
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(encoding="utf-8")
         except (AttributeError, ValueError):
             pass
+    if "--acp" in sys.argv[1:]:
+        return _acp()
     message = sys.stdin.buffer.read().decode("utf-8", errors="replace")
     if os.environ.get("GROUNDWORK_EDITOR") != "1":  # the editor shows its own "working" state instead
         sys.stdout.write(("Let me check." if message.strip().endswith("?") else "On it.") + "\n\n")

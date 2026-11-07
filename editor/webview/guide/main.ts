@@ -100,10 +100,29 @@ function personaCard(s: Session): string {
 
 const loc = (a: { file: string; start: number; end: number }) => `${a.file}:${a.start}${a.end !== a.start ? `–${a.end}` : ''}`;
 
-/** The walkthrough: one step at a time, highlighted in the code; Back/Next move the highlight. */
-function walkthroughCard(s: Session): string {
+/**
+ * The lesson for a reply. Opt-in: first a compact card you can start or skip; only a started lesson highlights
+ * code (one step at a time, Back/Next); a closed lesson shrinks to a chip you can reopen.
+ * One question at a time: if the reply already ends with a question, the lesson adds no check of its own.
+ */
+function walkthroughCard(s: Session, replyAsks: boolean): string {
   const w = s.walkthrough;
   if (!w?.steps.length) return '';
+  const state = s.lesson ?? 'offered';
+  const meta = `${w.steps.length} steps · about ${w.minutes} min`;
+  if (state === 'closed') {
+    return `<div class="lesson-chip"><span class="lbl">Lesson</span> ${esc(meta)}
+      <button class="link" data-act="start">Open</button></div>`;
+  }
+  if (state === 'offered') {
+    const list = w.steps.map((st, k) => `<li><span class="pin sm">${k + 1}</span>${esc(st.title)}</li>`).join('');
+    return `<section class="card walk offered">
+      <div class="card-top"><span class="lbl">Lesson · ${esc(meta)}</span></div>
+      <ol class="outline">${list}</ol>
+      <div class="row"><button class="btn primary" data-act="start">Start lesson</button>
+        <button class="btn ghost" data-act="exit">Not now</button></div>
+    </section>`;
+  }
   const i = Math.min(s.currentStep, w.steps.length - 1);
   const st = w.steps[i];
   const dots = w.steps
@@ -111,8 +130,9 @@ function walkthroughCard(s: Session): string {
     .join('');
   const last = i === w.steps.length - 1;
   return `<section class="card walk">
-    <div class="card-top"><span class="lbl">Walkthrough · step ${i + 1} of ${w.steps.length} · about ${w.minutes} min</span>
-      <button class="link" data-act="replay" title="Play all steps again">Replay ▶</button></div>
+    <div class="card-top"><span class="lbl">Lesson · step ${i + 1} of ${w.steps.length}</span>
+      <span><button class="link" data-act="replay" title="Play all steps again">Replay ▶</button>
+      <button class="link" data-act="exit" title="Close the lesson and clear highlights (Esc)">Exit ✕</button></span></div>
     <div class="cur-step" data-i="${i}">
       <div class="st-head"><span class="pin">${i + 1}</span><span class="st-title">${esc(st.title)}</span></div>
       <p class="st-text">${esc(st.text)}</p>
@@ -124,10 +144,12 @@ function walkthroughCard(s: Session): string {
       <button class="btn ${last ? 'ghost' : 'primary'}" data-act="next" ${last ? 'disabled' : ''}>Next →</button>
     </div>
     ${
-      last && w.check_question
+      last && w.check_question && !replyAsks
         ? `<div class="check"><span class="lbl">Pip's check</span>${esc(w.check_question)}
            <button class="btn sm" data-act="answer">Answer</button></div>`
-        : ''
+        : last
+          ? `<div class="row end"><button class="btn" data-act="exit">Finish lesson</button></div>`
+          : ''
     }
   </section>`;
 }
@@ -146,7 +168,8 @@ function chat(s: Session): string {
         return `<div class="msg user">${sel}${esc(m.text)}</div>`;
       }
       const body = m.text ? markdown(m.text) : '<span class="typing"><i></i><i></i><i></i></span>';
-      const walk = s.walkthrough && s.walkthrough.turn === m.turn ? walkthroughCard(s) : '';
+      const asks = /\?\s*[*_`"')]*\s*$/.test(m.text);
+      const walk = s.walkthrough && s.walkthrough.turn === m.turn && !m.pending ? walkthroughCard(s, asks) : '';
       return `<div class="msg agent ${m.pending ? 'pending' : ''}">${body}</div>${walk}`;
     })
     .join('')}</section>`;
@@ -190,6 +213,8 @@ document.addEventListener('click', (e) => {
   else if (act === 'new') send({ type: 'newSession' });
   else if (act === 'replay') send({ type: 'replay' });
   else if (act === 'step') send({ type: 'openStep', index: Number(el.dataset.i) });
+  else if (act === 'start') send({ type: 'startLesson' });
+  else if (act === 'exit') send({ type: 'exitLesson' });
   else if (act === 'next') send({ type: 'stepBy', delta: 1 });
   else if (act === 'back') send({ type: 'stepBy', delta: -1 });
   else if (act === 'answer') {

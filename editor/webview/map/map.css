@@ -12,14 +12,19 @@ body { background: var(--vscode-editor-background); color: var(--vscode-foregrou
 #app { display: flex; flex-direction: column; height: 100vh; }
 .head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px solid var(--line); }
 .title { font-weight: 700; color: var(--gold); letter-spacing: 0.04em; }
-.hint { color: var(--muted); }
+.hint { color: var(--muted); flex: 1 1 220px; min-width: 0; }
+.zoom { flex: none; }
 .k { font-weight: 600; }
 .k.cur { color: var(--gold); }
 .k.chg { color: var(--amber); }
 .canvas { flex: 1; overflow: auto; padding: 8px; }
 .empty { color: var(--muted); padding: 24px; }
 
-svg { display: block; font-family: var(--vscode-editor-font-family); font-size: 12px; max-width: 100%; height: auto; }
+svg { display: block; font-family: var(--vscode-editor-font-family); font-size: 12px; }
+.zoom { margin-left: auto; display: inline-flex; border: 1px solid var(--line); border-radius: 5px; overflow: hidden; }
+.zoom button { border: 0; background: none; color: var(--vscode-foreground); padding: 2px 9px; cursor: pointer; font: inherit; }
+.zoom button + button { border-left: 1px solid var(--line); }
+.zoom button:hover { background: var(--box); }
 .box { fill: var(--box); stroke: var(--line); stroke-width: 1.2; }
 .file.has-step .box { stroke: var(--gold); }
 .file.changed .box { stroke: var(--amber); stroke-width: 2; }

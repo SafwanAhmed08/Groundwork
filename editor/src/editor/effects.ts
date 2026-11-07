@@ -36,7 +36,7 @@ export class EditorEffects implements vscode.Disposable {
     overviewRulerColor: GOLD,
     overviewRulerLane: vscode.OverviewRulerLane.Left,
   });
-  private readonly dimT = vscode.window.createTextEditorDecorationType({ opacity: '0.38' });
+  private readonly dimT = vscode.window.createTextEditorDecorationType({ opacity: '0.55' });
   private readonly traceT = vscode.window.createTextEditorDecorationType({
     isWholeLine: true,
     backgroundColor: 'rgba(244, 183, 64, 0.34)',
@@ -229,9 +229,14 @@ export class EditorEffects implements vscode.Disposable {
     for (const [color, t] of this.followTs) ed.setDecorations(t, p?.follow.get(color) ?? []);
     if (p) for (const color of p.follow.keys()) ed.setDecorations(this.followType(color), p.follow.get(color) ?? []);
     const hints = [...(p?.hints ?? []), ...(spot ? [{ line: spot.anchor.start - 1, text: `← ${spot.label}` }] : [])];
+    // `after` text goes at the END of the line, never in front of the code.
+    const lineEnd = (line: number) => {
+      const end = ed.document.lineAt(Math.min(line, ed.document.lineCount - 1)).range.end;
+      return new vscode.Range(end, end);
+    };
     ed.setDecorations(
       this.hintT,
-      hints.map((h) => ({ range: lineRange(h.line), renderOptions: { after: { contentText: h.text } } })),
+      hints.map((h) => ({ range: lineEnd(h.line), renderOptions: { after: { contentText: h.text } } })),
     );
   }
 

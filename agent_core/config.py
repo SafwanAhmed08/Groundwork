@@ -55,7 +55,13 @@ class Settings:
         return re.sub(r"[^A-Za-z0-9_.-]+", "_", self.session_id).strip("_") or "default"
 
 
-def load_settings() -> Settings:
+def load_settings(
+    workspace: str | Path | None = None,
+    state_dir: str | Path | None = None,
+    session_id: str | None = None,
+) -> Settings:
+    """Build settings from env/.env. The three overrides let one long-running process (ACP mode) serve sessions
+    with different project folders; anything left as None comes from WORKSPACE / STATE_DIR / SESSION_ID as before."""
     file_env = _load_env_file(ROOT / ".env")
     file_env.update(_load_env_file(Path.cwd() / ".env"))
 
@@ -67,9 +73,9 @@ def load_settings() -> Settings:
     except ValueError:
         turn_timeout = 600.0
     return Settings(
-        workspace=Path(get("WORKSPACE", os.getcwd())).resolve(),
-        state_dir=Path(get("STATE_DIR", ".")).resolve(),
-        session_id=get("SESSION_ID", "default"),
+        workspace=(Path(workspace).expanduser() if workspace is not None else Path(get("WORKSPACE", os.getcwd()))).resolve(),
+        state_dir=(Path(state_dir).expanduser() if state_dir is not None else Path(get("STATE_DIR", "."))).resolve(),
+        session_id=session_id if session_id is not None else get("SESSION_ID", "default"),
         base_url=get("MODEL_BASE_URL"),
         api_key=get("MODEL_API_KEY"),
         model_strong=get("MODEL_NAME", "strong"),

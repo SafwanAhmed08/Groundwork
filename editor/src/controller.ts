@@ -92,6 +92,10 @@ export class Controller {
         case 'stop':
           this.run?.stop();
           return;
+        case 'startLesson':
+          return await this.startLesson(m.index ?? 0);
+        case 'exitLesson':
+          return this.exitLesson();
         case 'openStep':
           return await this.openStep(m.index);
         case 'stepBy':
@@ -101,7 +105,10 @@ export class Controller {
         case 'openRef':
           return await this.openRef(m.ref);
         case 'replay':
-          if (this.session.walkthrough) await this.fx.showStep(this.walk());
+          if (this.session.walkthrough && this.session.lesson === 'active') {
+            await this.fx.showStep(this.walk());
+            await this.openStep(this.session.currentStep);
+          }
           return;
         case 'setMode':
           this.session.mode = m.mode;
@@ -117,6 +124,7 @@ export class Controller {
         case 'newSession': {
           this.run?.stop();
           this.fx.clear();
+          void vscode.commands.executeCommand('setContext', 'groundwork.lessonActive', false);
           const oldDir = this.sideDir();
           this.session = freshSession(this.session.mode);
           carryProfile(oldDir, this.sideDir());
@@ -149,6 +157,13 @@ export class Controller {
     if (!this.warnedGit && !(await isGitRepo(ws.fsPath))) {
       this.warnedGit = true;
       void vscode.window.showWarningMessage('Groundwork works best in a git repository: undo and "what changed" rely on it.');
+    }
+
+    // A new message ends any open lesson, so old highlights don't linger.
+    if (s.lesson === 'active' || s.lesson === 'offered') {
+      s.lesson = 'closed';
+      void vscode.commands.executeCommand('setContext', 'groundwork.lessonActive', false);
+      this.fx.clear();
     }
 
     const turn = ++s.turns;
@@ -208,17 +223,16 @@ export class Controller {
     const walk = readWalkthrough(dir);
     if (walk && walk.turn === turn) {
       for (const step of walk.steps) step.anchor = (await validateAnchor(step.anchor)) ?? step.anchor;
+      // Offer it; nothing moves in the editor until the user starts the lesson.
       s.walkthrough = walk;
       s.currentStep = 0;
-      void this.fx.showStep(this.walk()).then(() => {
-        if (this.session === s && s.walkthrough === walk && s.currentStep === 0) void this.openStep(0);
-      });
+      s.lesson = 'offered';
     }
 
     const best = rewards.filter((r) => !r.news).sort((a, b) => b.points - a.points)[0];
     if (best && best.points > 0) this.buddy('cheer', `${best.text}! +${best.points}${news ? `  ${news.text}` : ''}`);
     else if (s.feed.some((f) => f.turn === turn && f.text.startsWith('Skipped'))) this.buddy('worry', 'Skipping the check started a fire. Answer it to put it out.');
-    else if (walk && walk.turn === turn) this.buddy('point', `${walk.steps.length} steps, about ${walk.minutes} min. Hover a step to see it in the code.`);
+    else if (walk && walk.turn === turn) this.buddy('point', `I made a ${walk.steps.length}-step lesson on this (about ${walk.minutes} min). Start it whenever you like.`);
     else if (s.error) this.buddy('worry', 'Something went wrong. Details are below.');
     else this.buddy('idle', 'Ask me anything else about this code.');
   }
@@ -243,10 +257,31 @@ export class Controller {
     };
   }
 
+  /** The user chose to start the lesson: highlights go on, the editor follows their Back/Next only. */
+  async startLesson(index: number): Promise<void> {
+    const s = this.session;
+    if (!s.walkthrough?.steps.length) return;
+    s.lesson = 'active';
+    void vscode.commands.executeCommand('setContext', 'groundwork.lessonActive', true);
+    await this.fx.showStep(this.walk(), false);
+    await this.openStep(index);
+  }
+
+  /** Close the lesson and clear every highlight, so the user can roam the code freely. */
+  exitLesson(): void {
+    const s = this.session;
+    if (s.lesson === 'active' || s.lesson === 'offered') s.lesson = 'closed';
+    void vscode.commands.executeCommand('setContext', 'groundwork.lessonActive', false);
+    this.fx.clear();
+    this.buddy('idle', 'Lesson closed. Reopen it from the chat any time.');
+    this.pushState();
+  }
+
   async openStep(index: number): Promise<void> {
     const steps = this.session.walkthrough?.steps ?? [];
     const step = steps[index];
     if (!step) return;
+    if (this.session.lesson !== 'active') return this.startLesson(index);
     this.session.currentStep = index;
     this.pushState();
     this.buddy('point', `Step ${index + 1} of ${steps.length}: ${step.text}`);
