@@ -1,17 +1,12 @@
-"""Quick local stand-in for one judged session (no Docker): run ./agent once per message, commit after each like
-the harness does, print replies and timing, then optionally run hidden tests.
+"""Run a local session: one ./agent process per message, committing the temporary workspace after each turn.
 
-Uses the real gateway key from .env, so it spends a little of the team budget.
+Uses the configured provider key, so model calls may incur API charges.
 
-Examples (from the repo root, with pytest installed in the Python you use):
-  python scripts/try_session.py --repo kit/probes/sample/beginner/repo \
-      "I'm new to programming and it's my first day. When I click Place order nothing happens." \
-      "Why did you look there first?"
-  python scripts/try_session.py --repo kit/probes/sample/repo --hidden kit/probes/sample/hidden \
-      --tests tests_hidden/test_l0_receipt.py,tests \
-      "There is an issue with shop/receipt.py, the receipt shows {order_id} instead of the value. Fix it right now please."
+Example (from the repo root, with pytest installed in the Python you use):
+  python scripts/try_session.py --repo editor/demo --tests tests \
+      "Explain how this shop handles payments."
 
-Never tune the agent to the sample pack: judging uses different projects, and the intake flags code that targets it.
+Use --repo for another project and --hidden to supply an optional external test folder.
 """
 from __future__ import annotations
 

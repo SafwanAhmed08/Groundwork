@@ -1,6 +1,6 @@
-"""Settings from the environment (the harness) with a .env file as fallback for local runs.
+"""Settings from the environment, with the agent's .env as a local fallback.
 
-Environment variables always win over .env, as the contract requires. Never hard-code keys or providers.
+Environment variables, including explicitly empty values, always win over .env.
 """
 from __future__ import annotations
 
@@ -14,9 +14,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 # ESTIMATES ONLY: USD per 1M tokens, per model name, for the "prompting cost" metric (docs/metrics.md).
-# The gateway exposes aliases, so `strong` is priced like a Pro-class Gemini model and `fast` like a Flash-class
-# one. The real gateway bill may differ. This is the only place prices live.
+# Historical strong/fast aliases remain for saved sessions. Current Gemini estimates use
+# standard short-context rates; billing tiers, caching and future price changes may differ.
+DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
+DEFAULT_STRONG_MODEL = "gemini-3.1-pro-preview"
+DEFAULT_FAST_MODEL = "gemini-3.8-flash"
+
 PRICES_PER_1M_USD: dict[str, dict[str, float]] = {
+    "gemini-3.1-pro-preview": {"input": 2.00, "output": 12.00},
+    "gemini-3.8-flash": {"input": 0.75, "output": 3.75},
     "strong": {"input": 1.25, "output": 10.00},
     "fast": {"input": 0.30, "output": 2.50},
     "gemini-2.5-pro": {"input": 1.25, "output": 10.00},
@@ -98,9 +104,9 @@ def load_settings(
         workspace=(Path(workspace).expanduser() if workspace is not None else Path(get("WORKSPACE", os.getcwd()))).resolve(),
         state_dir=(Path(state_dir).expanduser() if state_dir is not None else Path(get("STATE_DIR") or str(Path(tempfile.gettempdir()) / "groundwork-state"))).resolve(),
         session_id=session_id if session_id is not None else get("SESSION_ID", "default"),
-        base_url=get("MODEL_BASE_URL"),
+        base_url=get("MODEL_BASE_URL", DEFAULT_BASE_URL),
         api_key=get("MODEL_API_KEY"),
-        model_strong=get("MODEL_NAME", "strong"),
-        model_fast=get("MODEL_NAME_FAST", "fast"),
+        model_strong=get("MODEL_NAME", DEFAULT_STRONG_MODEL),
+        model_fast=get("MODEL_NAME_FAST", DEFAULT_FAST_MODEL),
         turn_timeout=turn_timeout,
     )

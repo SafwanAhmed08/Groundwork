@@ -11,6 +11,7 @@ editor/dist/
 .venv-old
 .idea
 .env
+.env
 .env.*
 !.env.example
 *.pem

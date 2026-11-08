@@ -12,21 +12,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "vendor"))
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "kit"))
 
 from agents.tool_context import ToolContext
-from evaluator.intake.fingerprints import scan, SAMPLE_FINGERPRINTS
 from agent_core.persona import fallback
 from agent_core.reviewer import tone_issues
 from agent_core.tools import TurnContext, edit_file, read_file, run_tests
 
 
 class IndependenceTests(unittest.TestCase):
-    def test_runtime_has_no_public_sample_fingerprints(self):
-        self.assertEqual(scan(ROOT / "agent_core"), {})
-        entrypoint = (ROOT / "agent").read_text()
-        self.assertFalse(any(name in entrypoint for name in SAMPLE_FINGERPRINTS))
-
     def test_runtime_does_not_import_evaluator_or_probe_answers(self):
         for path in (ROOT / "agent_core").glob("*.py"):
             tree = ast.parse(path.read_text())

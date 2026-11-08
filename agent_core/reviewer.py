@@ -29,7 +29,7 @@ WORD_LIMITS = {"beginner": 80, "engineer": 40, "vibe_coder": 170}
 _INLINE_CODE = re.compile(r"`[^`]+`")
 _FILLER = re.compile(r"^\s*(?:sure[!,.]?|great question[!,.]?|happy to help[!,.]?)\s", re.I)
 _PATRONISING = re.compile(r"\b(?:obviously|as everyone knows|this is trivial|this is easy)\b", re.I)
-# The gateway counts reasoning against max_tokens too. A short reply still needs
+# Reasoning can count against max_tokens too. A short reply still needs
 # enough generation budget to finish; prose length is controlled by instructions.
 REVIEW_SETTINGS = ModelSettings(max_tokens=12000)
 

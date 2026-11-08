@@ -1,9 +1,10 @@
-"""Gemini through the InstaLily gateway, wired into the OpenAI Agents SDK.
+"""OpenAI-compatible Chat Completions for direct Gemini or a configured provider.
 
-"OpenAI" here is only the library and the API style. Every call goes to MODEL_BASE_URL (the gateway).
-Tracing is off: it would try to reach OpenAI's servers, which are blocked (and logged) in the sandbox.
+Tracing stays disabled so prompts and credentials remain with the configured provider.
 """
 from __future__ import annotations
+
+from urllib.parse import urlsplit
 
 from agents import ModelSettings, OpenAIChatCompletionsModel, set_tracing_disabled
 from openai import AsyncOpenAI, Timeout
@@ -15,7 +16,8 @@ set_tracing_disabled(True)
 
 def _base(url: str) -> str:
     clean = url.rstrip("/")
-    return clean if clean.endswith("/v1") else f"{clean}/v1"
+    # Bare origins retain the conventional /v1 default; provider paths are complete.
+    return f"{clean}/v1" if not urlsplit(clean).path else clean
 
 
 class Models:
@@ -31,6 +33,6 @@ class Models:
         self.fast = OpenAIChatCompletionsModel(model=settings.model_fast, openai_client=self.client)
 
 
-# max_tokens includes Gemini's thinking tokens on this gateway, so keep it generous.
+# Leave room for reasoning tokens as well as the visible reply.
 STRONG_SETTINGS = ModelSettings(max_tokens=16000)
 FAST_SETTINGS = ModelSettings(max_tokens=4000)

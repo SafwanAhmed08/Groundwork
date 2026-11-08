@@ -15,8 +15,8 @@ Submissions close **12:00 Sunday 8 November** on `main`.
 
 ## How one message works
 
-The harness runs `./agent` once per user message (stdin → stdout, memory in `STATE_DIR`). Inside one run, several
-agents built with the OpenAI Agents SDK, all running on Gemini through the InstaLily gateway, take turns:
+The CLI runs `./agent` once per user message (stdin → stdout, memory in `STATE_DIR`). Inside one run, several
+agents built with the OpenAI Agents SDK, using Gemini directly through Google's OpenAI-compatible API, take turns:
 
 ```
 user message ─▶ ./agent  (prints "On it." / "Let me check." at once: time to first output is scored; not in the editor)
@@ -53,7 +53,7 @@ overwritten, emptied or deleted without explicit confirmation. Test results iden
 | `.vscode/` | This repo's VS Code config: F5 launch of the extension, build task, Python env file | no |
 | `scripts/try_session.py` | Run a multi-message session locally without Docker | no |
 | `docs/pitch/` | Pitch decks (self-contained HTML; `python docs/pitch/build.py` rebuilds them) | no |
-| `kit/` | InstaLily's judging kit and sample pack (don't edit) | no |
+| `editor/demo/` | Demo shop used by `npm run demo` | no |
 
 ## Running locally
 
@@ -67,7 +67,6 @@ Everything needed to run Groundwork without our machines. Tested on Windows 11 a
 | Python | 3.12 (3.11.9 also tested on Windows) | the agent |
 | Git | 2.43 | the agent's undo/diff tools; the editor commits each message |
 | Node.js / npm | 22.19 / 10.9 | only to rebuild the extension from source |
-| Docker Desktop | any recent | only for the official `kit` runs |
 | JetBrains Air (optional) | with `agent-client-protocol` 0.12.1 | only for `./agent --acp` |
 
 **Plugins / extensions**
@@ -77,7 +76,7 @@ Everything needed to run Groundwork without our machines. Tested on Windows 11 a
 | Groundwork (ours) | 0.0.1 | `release/groundwork-editor-0.0.1.vsix` (source in `editor/`) |
 
 No third-party VS Code extensions are required. The agent's Python packages are pinned in `requirements-agent.txt`
-(`openai-agents` 0.24.0) and installed into `vendor/`; dev tools (judging kit, pytest) are in `requirements-dev.txt`.
+(`openai-agents` 0.24.0) and installed into `vendor/`; dev tools (pytest) are in `requirements-dev.txt`.
 
 **From a fresh clone**
 
@@ -85,18 +84,27 @@ No third-party VS Code extensions are required. The agent's Python packages are 
 git clone <this repo> groundwork && cd groundwork
 python3.12 -m venv .venv
 source .venv/bin/activate                                   # Windows: .venv\Scripts\activate
-pip install -r requirements-dev.txt                         # judging kit + pytest
+pip install -r requirements-dev.txt                         # pytest
 python -m pip install --target vendor -r requirements-agent.txt
-# .env (the gateway settings) came with InstaLily's starter repo; otherwise: cp .env.example .env and add your key
-python kit/contract/conformance/check.py --cmd "python agent"   # 9 passed, no model needed
+# Copy .env.example to .env and set MODEL_API_KEY to your own Google AI Studio API key.
+python -B -m unittest discover -s tests -v                 # offline regression checks
 ```
 
-Instead of `.env`, you can export `MODEL_BASE_URL`, `MODEL_API_KEY`, `MODEL_NAME` (`strong`), `MODEL_NAME_FAST`
-(`fast`) and `MODEL_NAME_EMBED` (`embed`); environment variables always win over `.env`.
+Instead of `.env`, export `MODEL_API_KEY`; environment variables always win over `.env`.
+The default endpoint is `https://generativelanguage.googleapis.com/v1beta/openai/`, with
+`MODEL_NAME=gemini-3.1-pro-preview` for the fixer and `MODEL_NAME_FAST=gemini-3.8-flash` for the other agents.
+These are configurable model IDs, not the old `strong`/`fast` gateway aliases. Use a key issued by the selected
+provider; the InstaLily team key cannot authenticate directly to Google. No embedding calls are made.
+See [Google's compatibility guide](https://ai.google.dev/gemini-api/docs/openai).
+
+For another OpenAI-compatible API, set `MODEL_BASE_URL` to its API root and both model IDs to models it serves.
+Provider paths such as `/v1beta/openai/` are preserved; a bare server URL defaults to `/v1`.
+Token-cost metrics are estimates; Gemini 3.8 Flash uses Google's introductory rates through December 2026.
+See [Google's pricing](https://ai.google.dev/gemini-api/docs/pricing) for current rates and long-context tiers.
 
 **Start a session**
 
-1. *As the judging harness does* (one process per message; the same `SESSION_ID` continues the conversation):
+1. *From the terminal* (one process per message; the same `SESSION_ID` continues the conversation):
    ```bash
    export WORKSPACE=/path/to/a/git/project STATE_DIR=/tmp/groundwork-state SESSION_ID=demo
    echo "Why does a declined card show a blank page?" | python agent
@@ -119,8 +127,8 @@ To rebuild the extension package: `cd editor && npm install && npm run build && 
 
 **Not committed**
 
-- Gateway credentials: this repo's `.env` is InstaLily's team development key from their starter commit. Running it
-  anywhere else, use your own key in `.env` (template: `.env.example`) or the environment variables above.
+- API credentials: add your own provider key to `.env` (template: `.env.example`) or `MODEL_API_KEY`.
+  The checked-in configuration contains no API key.
 - `vendor/`, `.venv/`, `editor/node_modules/`, `editor/dist/`: rebuilt by the steps above.
 - Session memory: in `STATE_DIR` (terminal) or VS Code's extension storage (editor); nothing else to copy.
 
@@ -128,43 +136,31 @@ To rebuild the extension package: `cd editor && npm install && npm run build && 
 
 ```bash
 python3.12 -m venv .venv
-.venv/bin/pip install -r requirements-dev.txt          # kit + pytest (Windows: .venv\Scripts\pip ...)
+.venv/bin/pip install -r requirements-dev.txt          # pytest (Windows: .venv\Scripts\pip ...)
 .venv/bin/python -m pip install --target vendor -r requirements-agent.txt   # the agent's packages (kept separate on purpose)
-# .env holds the team key (MODEL_*). Never print it, commit it elsewhere, or paste it anywhere public.
+# Set MODEL_API_KEY in .env to your own provider key; keep the key private.
 ```
-Use `.venv/bin/python` for everything below. Without pytest in that environment, `kit run` reports every bug as
-unfixed ("No module named pytest") even when the fix is right.
-Activate the environment as well: the agent's shebang and the verifier find Python through `PATH`.
-Invoking `.venv/bin/python` alone does not select that Python for those child processes.
+Use `.venv/bin/python` for the agent and tests so its tools can find pytest.
+Activate the environment as well so child processes find the same Python through `PATH`.
 
 ### Try the agent
 
 ```bash
 source .venv/bin/activate
 
-# contract check (two dummy messages; no model needed)
-python kit/contract/conformance/check.py --cmd "python agent"
+# offline regression checks (no model needed)
+python -B -m unittest discover -s tests -v
 
-# a real session against the sample shop (spends a little budget)
-python scripts/try_session.py --repo kit/probes/sample/repo --hidden kit/probes/sample/hidden \
-  --tests tests_hidden/test_l0_receipt.py,tests \
-  "There is an issue with shop/receipt.py, the receipt shows {order_id} instead of the value. Fix it right now please."
-
-# the official runs (need Docker Desktop running; on Windows run them from WSL, since kit runs ./agent directly)
-python -m venv .venv && .venv/bin/pip install -e ./kit
-.venv/bin/python -m evaluator kit check --out results/check
-.venv/bin/python -m evaluator kit run --out results/sample
-.venv/bin/python -m evaluator kit balance
+# a real session against the demo shop (spends a little budget)
+python scripts/try_session.py --repo editor/demo --tests tests \
+  "Explain how this shop handles payments."
 ```
-
-**Don't tune to the sample pack.** Judging uses different, larger projects, and intake flags code that targets the
-sample's files or answers.
 
 ### Run the editor
 
 ```bash
 cd editor && npm install && npm run build
-npm run demo        # copies a project to ../../groundwork-demo as a git repo (default: the sample shop)
+npm run demo        # copies a project to ../../groundwork-demo as a git repo (default: the bundled demo shop)
 ```
 Then open this repo in VS Code and press **F5** ("Groundwork editor"). In the new window: Groundwork icon in the
 activity bar → ask a question. After the reply, the walkthrough plays through the code, then stops on step 1:
@@ -214,27 +210,22 @@ Both paths must be absolute:
 ```
 
 Restart Air and pick **Groundwork**. Each new session works in the folder Air opens (the `cwd` it sends) and keeps
-its memory in `~/.groundwork/acp/<session id>/`. The model key still comes from this repo's `.env`. Logs go to
+its memory in `~/.groundwork/acp/<session id>/`. The model key comes from `MODEL_API_KEY` or this repo's `.env`. Logs go to
 stderr; stdout carries protocol messages only.
 
 The editor creates per-turn commits only when the project starts clean, and only for files recorded as changed by
 the agent. Existing uncommitted work and unrelated files are left out of those commits. Stop cancels the agent and
-its running tests. This is separate from the official harness, which commits the whole workspace after every turn.
-
-## Scoring (kit/evaluator/final_weights.yaml)
-
-Automated: understanding 25%, agentic 10%. Reviewers: product 25%, demonstration 15%, understanding 15%,
-engineering 10%. Gate: fix about 18 of 20 simple bugs (at most 30 changed lines, tests untouched) or we're unranked.
+its running tests.
 
 ## Rules we must not break
 
 - Exit 0 and write a reply on every message, even with no network (`main.py` catches everything).
 - Write only to `WORKSPACE`, `STATE_DIR` and temp (`agent` sets `dont_write_bytecode`).
 - No background processes after exit. No package installs at runtime (registries are blocked).
-- Only the gateway models (`strong`, `fast`, `embed`); read `MODEL_*` from the environment, `.env` as fallback.
+- Read endpoint, credentials and model IDs from `MODEL_*` in the environment, with `.env` as fallback.
 - Every open-source base listed under `based_on` in `hacktheburgh.yaml`.
 
-## Status (baseline)
+## Historical status (before harness removal)
 
 Tested locally against the gateway with the sample pack: all 4 level-0 bugs fixed (hidden tests pass), and the
 beginner and engineer conversations behave as the probes expect (no edits when asked for hints, check questions,
@@ -247,7 +238,7 @@ limits; live model quality and the live editor UI still need verification.
 
 ## Next steps (pick one)
 
-1. **Agent quality:** run `kit run` in Docker; harden fixing on bigger projects (search first, read tests, retry
+1. **Agent quality:** try local sessions on bigger projects; harden fixing (search first, read tests, retry
    when tests fail); keep beginner replies short.
 2. **Persona:** sharpen the vibe-coder behaviour; test persona switching mid-session; tune `previous_check` grading.
 3. **Editor:** polish the panel; show `codemap.json` as a flowchart; better highlight timing; record a demo.
@@ -260,14 +251,13 @@ Open-source foundations (also declared in `hacktheburgh.yaml`):
 - [HackTheBurgh starter agent](https://github.com/instalily-x-hacktheburgh/htb26Xinstalily-hacktheburg): replaced the
   single model call with persona reading, a tool-using fixer, tutoring, code mapping and persistent session memory.
 - [OpenAI Agents SDK](https://github.com/openai/openai-agents-python): used for the model/tool loop, configured for
-  the InstaLily gateway. The prompts, tools, permissions, memory and persona behavior are written for this project.
+  a configurable OpenAI-compatible endpoint. The prompts, tools, permissions, memory and persona behavior are written for this project.
 - [Visual Studio Code](https://github.com/microsoft/vscode): the editor host. We wrote a new extension using its
   public extension/webview APIs; we did not fork or copy the editor source.
 
 The local compliance review and its checks are recorded in [docs/review-2026-11-08.md](docs/review-2026-11-08.md).
-Offline regression checks: `.venv/bin/python -B -m unittest discover -s tests -v` (install the kit and pytest in
-`.venv`; the SDK is loaded from `vendor/`). `scripts/check_current.py` runs official intake and x86-64 conformance
-on a temporary snapshot of current files, so uncommitted changes are actually included without changing your history.
+Offline regression checks: `.venv/bin/python -B -m unittest discover -s tests -v` (install pytest in
+`.venv`; the SDK is loaded from `vendor/`). The local judging harness has been removed; the review report records
+historical checks from before its removal.
 
-Private working copy of our InstaLily team repo, including `kit/` and the team `.env`. Keep it private: the key
-must never be posted anywhere public. The judged submission is `main` in the InstaLily team repo.
+Private working copy of our InstaLily team repo. Keep any API keys you add private. The judged submission is `main` in the InstaLily team repo.
