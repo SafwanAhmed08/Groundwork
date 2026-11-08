@@ -35,7 +35,7 @@ class TeachingCoverage(BaseModel):
 
 async def teaching_gap(models: Models, request: str, reply: str, intent: str, ctx: TurnContext, *, original: str = "") -> str:
     """Check request coverage, without changing code or inventing an answer from unseen source."""
-    if intent not in {"hints", "explain"}:
+    if intent not in {"hints", "explain", "review_attempt"}:
         return ""
     agent = Agent(
         name="Teaching coverage",
@@ -46,6 +46,10 @@ than asking the learner to guess an unnamed location. A single location is enoug
 Do not demand replacement code or a complete solution. Flag implementation instructions that hand over the fix.
 For explanations: cover every requested part. When asked how code works AND for a better approach, the answer
 needs a concrete improvement with its benefit. A reading reference alone does not answer that second part.
+For review_attempt: preserve a constructive review of the learner's work. When the request, draft or original
+supports a correct observation or useful debugging step, explicitly acknowledge that specific part before explaining
+the remaining mistake. A bare negative verdict or generic praise alone is incomplete. Never invent a correct step,
+endorse an incorrect result, supply the replacement solution, or demand praise when nothing supports it.
 If an original draft is supplied, check that shortening kept its essential investigation path and requested
 improvement with its benefit. Do not treat a newly isolated helper as a local-only issue if the original traced
 it to a caller. Incidental wording, repeated locations and optional detail can be removed.
@@ -97,7 +101,9 @@ INSTRUCTIONS = """You edit a coding assistant's reply before the user sees it. R
 Keep the direct answer, root cause, actual change or no-change statement, and test result. Remove repeated code
 locations, but retain every location needed to follow an investigation across functions. Remove secondary detail
 to meet the length target; never cut a sentence or drop a requested part just to meet a word count.
-When reviewing someone's attempt, preserve what they got right and the actual mistake. For a learning request,
+When reviewing someone's attempt, preserve the specific encouragement about what they got right and the actual
+mistake. Do not compress away the positive acknowledgement or turn encouragement into a claim that the fix works.
+For a learning request,
 preserve the current behaviour AND any concrete improvement and its benefit, followed by the reading reference
 and its URL if present. For hints, preserve the investigation path without supplying the solution. Preserve the final understanding question as the last
 sentence. Don't add new facts or code. Plain words, short sentences, no filler or em dashes."""

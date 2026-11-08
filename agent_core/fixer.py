@@ -71,6 +71,9 @@ PERSONAS = {
   to think about), but do NOT write the fix or show the corrected code.
 - If they show their own attempt: say what they got right, point to the actual mistake, and build on their work
   instead of rewriting it.
+  Begin with a brief, concrete encouragement, such as "Good catch spotting ...", completed with the actual useful
+  observation or step they took. Then explain what still fails. Give credit only when the inspected code supports
+  it; never praise an incorrect result as correct or add empty compliments.
 - Refer to real file and function names from the code.
 - Usually cite one location, then explain the behaviour in everyday words. Avoid repeating file paths in every
   sentence. Keep additional locations when they are needed to follow a call between functions. The final question
@@ -95,7 +98,7 @@ INTENTS = {
     "fix": "They want it fixed. Find the cause, fix it, run the tests, report.",
     "explain": "They want to understand. Explain using the real code and cover each requested part. If they ask for a better approach, include a concrete improvement and why it helps before further reading. Do not change any files.",
     "hints": "They want to fix it themselves. Give investigation hints, not implementation instructions or corrected code. Name the relevant place to start and the next relevant function or caller to inspect when the behaviour crosses functions; explain what to compare or trace between them. Do not merely ask them to guess an unnamed caller. Keep the actual solution for them to work out. Do not change files.",
-    "review_attempt": "They're showing their own attempt. Review it against the real code. Do not change files.",
+    "review_attempt": "They're showing their own attempt. Inspect the real code, acknowledge one specific correct observation or useful debugging step when supported, then explain the remaining mistake and why it matters. Keep encouragement and the correctness verdict distinct: an incorrect fix must still be called incorrect. Build on their work without writing the replacement solution. Do not change files.",
     "add_test": "They want a test. Put it with the existing tests, in the same style. Only change files under tests/.",
     "undo": "They want something undone. Inspect git_log / git_diff / git_show_file to identify the commit before the unwanted change. If all changes to a file since that commit should be removed, use restore_file to restore the exact bytes, including blank lines and final newline; do not reconstruct it from displayed text. If the file also has changes they want to keep, undo only the requested hunks with edit_file. Delete a newly added file only if its whole addition should be undone. Preserve unrelated work and the fix when asked. Afterward inspect git_diff against the relevant commit, including whitespace, and run relevant tests. Only claim a file matches its earlier state after verifying. In the reply, lead with which requested change is now gone, then what remains and the test result. Describe the outcome in the user's terms rather than leading with Git commands, commit references, or long identifiers. Limit baseline claims to the files and reference you actually compared.",
     "question": "They're asking a question. Answer it directly from what you did and saw. Do not change files.",
