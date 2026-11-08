@@ -60,10 +60,14 @@ python3.12 -m venv .venv
 ```
 Use `.venv/bin/python` for everything below. Without pytest in that environment, `kit run` reports every bug as
 unfixed ("No module named pytest") even when the fix is right.
+Activate the environment as well: the agent's shebang and the verifier find Python through `PATH`.
+Invoking `.venv/bin/python` alone does not select that Python for those child processes.
 
 ### Try the agent
 
 ```bash
+source .venv/bin/activate
+
 # contract check (two dummy messages; no model needed)
 python kit/contract/conformance/check.py --cmd "python agent"
 

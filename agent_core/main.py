@@ -34,7 +34,7 @@ from .fixer import build_fixer, history_input
 from .llm import Models
 from .persona import Reading, fallback, read_persona, update_profile
 from .specificity import pasted_code_lines, score as specificity_score
-from .reviewer import reply_is_complete, review, unverified_claim
+from .reviewer import reply_is_complete, review, teaching_gap, unverified_claim
 from .state import State
 from .tools import TurnContext
 from .tutor import build_walkthrough
@@ -78,6 +78,10 @@ async def _turn(settings: Settings, state: State, message: str, ctx: TurnContext
         problems.append("Your success claim has no passing test run this turn. Do the requested work and verify it, or report the limitation honestly.")
     if not reply_is_complete(reply):
         problems.append("Your reply ended mid-sentence or inside code. Write a complete, concise answer.")
+    if not problems:
+        gap = await teaching_gap(models, message, reply, reading.intent, ctx)
+        if gap:
+            problems.append(f"Your teaching answer misses part of the request: {gap} Inspect the relevant code as needed and complete the answer. Keep hints as hints, without replacement code.")
     if problems:
         continuation = result.to_input_list()
         continuation.append({"role": "user", "content": (
@@ -152,7 +156,7 @@ async def handle(turn: Turn) -> str:
     models: Models | None = turn.box.get("models")
     if reading is not None and models is not None and reply and reply != NO_MODEL:
         try:
-            reply = await asyncio.wait_for(review(models, reply, reading.persona, ctx), 45)
+            reply = await asyncio.wait_for(review(models, reply, reading.persona, ctx, intent=reading.intent, request=turn.message), 45)
         except Exception as exc:  # keep the original reply
             print(f"reviewer skipped: {exc!r}", file=sys.stderr)
     turn.reply = _polish(reply, reading, ctx)

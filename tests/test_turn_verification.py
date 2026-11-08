@@ -18,7 +18,21 @@ def result(reply, used_tools=False):
 
 
 class TurnVerificationTests(unittest.IsolatedAsyncioTestCase):
-    async def run_turn(self, responses, message="Fix the boundary condition."):
+    async def test_handle_passes_the_actual_request_to_final_review(self):
+        message = "Explain how the helper works and suggest a better approach."
+        reading = fallback(message, [], {})
+        turn = SimpleNamespace(message=message, settings=SimpleNamespace(turn_timeout=600), state=object(),
+                               ctx=TurnContext(workspace=Path.cwd()), box={"reading": reading, "models": object()})
+        with patch.object(main, "_turn", AsyncMock(return_value="The original explanation.")), patch.object(
+            main, "review", AsyncMock(return_value="A complete reviewed explanation.")
+        ) as final_review:
+            reply = await main.handle(turn)
+        self.assertEqual(reply, "A complete reviewed explanation.")
+        final_review.assert_awaited_once()
+        self.assertEqual(final_review.call_args.kwargs["request"], message)
+        self.assertEqual(final_review.call_args.kwargs["intent"], "explain")
+
+    async def run_turn(self, responses, message="Fix the boundary condition.", gaps=None):
         ctx = TurnContext(workspace=Path.cwd())
         state = SimpleNamespace(history=lambda: [], read_json=lambda *args: {})
         settings = SimpleNamespace(has_model=True)
@@ -26,7 +40,7 @@ class TurnVerificationTests(unittest.IsolatedAsyncioTestCase):
         runner = AsyncMock(side_effect=responses)
         with patch.object(main, "Models"), patch.object(main, "build_fixer"), patch.object(
             main, "read_persona", AsyncMock(return_value=reading)
-        ), patch("agents.Runner.run", runner):
+        ), patch.object(main, "teaching_gap", AsyncMock(side_effect=gaps) if gaps is not None else AsyncMock(return_value="")), patch("agents.Runner.run", runner):
             reply = await main._turn(settings, state, message, ctx, {})
         return reply, runner
 
@@ -72,8 +86,83 @@ class TurnVerificationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(runner.await_count, 1)
         self.assertIn("changed no files", reply)
 
+    async def test_missing_improvement_is_completed_with_the_fixer_not_a_reading_link(self):
+        request = "Explain how this helper works and what a better approach would look like."
+        draft = "It tries the operation three times. Read the exception tutorial."
+        complete = "It tries three times. Wait only between attempts so the final failure returns promptly. Read about backoff."
+        reply, runner = await self.run_turn([
+            result(draft, True), result(complete, True),
+        ], request, gaps=["The requested better approach and its benefit are missing."])
+        self.assertEqual(reply, complete)
+        self.assertEqual(runner.await_count, 2)
+        self.assertIn("better approach", runner.call_args.args[1][-1]["content"])
+        self.assertFalse(runner.call_args.kwargs["context"].allow_edits)
+
+    async def test_hint_correction_keeps_read_only_tools_and_names_the_investigation_path(self):
+        draft = "Look at `worker.py:12`. Where should the caller deal with this?"
+        complete = "Compare `worker.py:12` with `api.py:30`: what does the caller receive when the helper fails?"
+        reply, runner = await self.run_turn([
+            result(draft, True), result(complete, True),
+        ], "Give me hints so I can investigate this myself.", gaps=["The caller to inspect is unnamed."])
+        self.assertEqual(reply, complete)
+        self.assertFalse(runner.call_args.kwargs["context"].allow_edits)
+        self.assertEqual(runner.call_args.kwargs["context"].files_changed, [])
+
 
 class ReviewerTests(unittest.IsolatedAsyncioTestCase):
+    async def test_shortening_cannot_drop_the_caller_from_a_hint(self):
+        original = ("Trace the failure through the helper. " * 20
+                    + "Compare `worker.py:12` with its consumer in `api.py:30`. What does the caller receive?")
+        rewrite = "Look at `worker.py:12`. Where is the failure handled?"
+        with patch.object(reviewer, "Agent"), patch.object(
+            reviewer.Runner, "run", AsyncMock(return_value=result(rewrite))
+        ), patch.object(reviewer, "teaching_gap", AsyncMock(return_value="Missing the caller location.")) as coverage:
+            reply = await reviewer.review(SimpleNamespace(fast="mock"), original, "beginner",
+                                          TurnContext(workspace=Path.cwd()), intent="hints", request="Hints only, please.")
+        self.assertEqual(reply, original)
+        self.assertEqual(coverage.call_args.kwargs["original"], original)
+
+    async def test_shortening_cannot_replace_a_concrete_improvement_with_reading(self):
+        original = ("The helper retries temporary errors. " * 20
+                    + "A positive delay only between attempts avoids hammering the service and waiting after failure. "
+                    + "Read about backoff. Why avoid a final wait?")
+        rewrite = "The helper retries temporary errors. Read about backoff. Why avoid a final wait?"
+        with patch.object(reviewer, "Agent"), patch.object(
+            reviewer.Runner, "run", AsyncMock(return_value=result(rewrite))
+        ), patch.object(reviewer, "teaching_gap", AsyncMock(return_value="Missing the improvement and its benefit.")):
+            reply = await reviewer.review(SimpleNamespace(fast="mock"), original, "beginner",
+                                          TurnContext(workspace=Path.cwd()), intent="explain", request="Explain a better approach.")
+        self.assertEqual(reply, original)
+
+    async def test_complete_shorter_teaching_reply_is_accepted(self):
+        original = "The helper retries temporary errors. " * 20 + "Wait only between attempts to avoid a final delay. Why?"
+        rewrite = "The helper retries temporary failures. Wait only between attempts to avoid a final delay. Why?"
+        with patch.object(reviewer, "Agent"), patch.object(
+            reviewer.Runner, "run", AsyncMock(return_value=result(rewrite))
+        ), patch.object(reviewer, "teaching_gap", AsyncMock(return_value="")):
+            reply = await reviewer.review(SimpleNamespace(fast="mock"), original, "beginner",
+                                          TurnContext(workspace=Path.cwd()), intent="explain", request="Explain a better approach.")
+        self.assertEqual(reply, rewrite)
+
+    async def test_teaching_coverage_returns_missing_requirements_and_skips_fix_requests(self):
+        ctx = TurnContext(workspace=Path.cwd())
+        request = "Explain how this works and a better approach."
+        check = AsyncMock(return_value=SimpleNamespace(final_output=reviewer.TeachingCoverage(missing=["Missing improvement."])))
+        with patch.object(reviewer, "Agent"), patch.object(reviewer.Runner, "run", check):
+            self.assertEqual(await reviewer.teaching_gap(SimpleNamespace(fast="mock"), request,
+                             "It tries three times. Read the docs.", "explain", ctx), "Missing improvement.")
+            self.assertIn(request, check.call_args.args[1])
+            self.assertEqual(await reviewer.teaching_gap(SimpleNamespace(fast="mock"), "Fix it.", "Changed it.", "fix", ctx), "")
+            self.assertEqual(check.await_count, 1)
+
+    async def test_unavailable_teaching_check_keeps_the_grounded_answer(self):
+        with patch.object(reviewer, "Agent"), patch.object(
+            reviewer.Runner, "run", AsyncMock(side_effect=TimeoutError("coverage unavailable"))
+        ):
+            gap = await reviewer.teaching_gap(SimpleNamespace(fast="mock"), "Explain this.", "A grounded explanation.",
+                                              "explain", TurnContext(workspace=Path.cwd()))
+        self.assertEqual(gap, "")
+
     async def test_shortening_cannot_drop_the_learning_reference(self):
         original = ("Temporary failures can be retried. " * 30
                     + "See [Python's exception tutorial](https://docs.python.org/3/tutorial/errors.html) "
