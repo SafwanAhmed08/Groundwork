@@ -12,6 +12,7 @@ editor/dist/
 .idea
 .env
 .env
+.env
 .env.*
 !.env.example
 *.pem
