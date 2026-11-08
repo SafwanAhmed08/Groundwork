@@ -75,6 +75,7 @@ async def review(models: Models, reply: str, persona: str, ctx: TurnContext) -> 
         )
     agent = Agent(name="Reviewer", instructions=INSTRUCTIONS, model=models.fast, model_settings=REVIEW_SETTINGS)
     result = await Runner.run(agent, f"{' '.join(asks)}\n\nREPLY:\n{reply}", max_turns=1)
+    ctx.note_usage("reviewer", getattr(models, "fast_name", "fast"), result)
     edited = str(result.final_output or "").strip()
     lost_question = reply.rstrip().endswith("?") and not edited.rstrip().endswith("?")
     original_urls = resource_urls(reply)

@@ -88,7 +88,27 @@ export type AgentEvent = {
   refused: string[];
   asked_question: boolean;
   seconds: number;
+  // ---- understanding-vs-cost inputs (docs/metrics.md); absent in events logged before them ----
+  /** prompting usage per role (persona, fixer, reviewer); never the tutor or Mayor */
+  tokens?: Record<string, { in: number; out: number; cost_usd_est?: number }>;
+  tokens_in?: number;
+  tokens_out?: number;
+  /** estimate from PRICES_PER_1M_USD in agent_core/config.py */
+  cost_usd_est?: number;
+  /** AI-written lines per file, counted by the edit tools */
+  ai_lines_changed?: Record<string, { added: number; removed: number }>;
+  specificity?: Specificity;
+  prompt_chars?: number;
+  pasted_code_lines?: number;
 };
+
+export const SPEC_FEATURES = ['names_real_symbol', 'has_error', 'expected_vs_actual', 'has_hypothesis', 'has_constraint'] as const;
+export type SpecFeature = (typeof SPEC_FEATURES)[number];
+/** written by agent_core/specificity.py */
+export type Specificity = { score: number } & Record<SpecFeature, boolean>;
+
+/** one entry of history.json, written by agent_core/state.py */
+export type HistoryTurn = { user: string; reply: string; notes?: { files_read?: string[]; files_changed?: string[]; tests?: { summary?: string; ok?: boolean }[] }; t?: number };
 
 /** codemap.json, written by agent_core/cartographer.py */
 export type CodeMap = {
@@ -136,6 +156,14 @@ export type Building = {
   /** the Mayor's headline for the exchange */
   story?: string;
   onFire?: boolean;
+  /** top-level folder of the file this exchange was about: the district it is built in */
+  district: string;
+  /** share of this exchange's AI lines that are understood (undefined when it changed no code) */
+  coverage?: number;
+  /** AI code nobody has checked yet: drawn with scaffolding */
+  scaffolding?: boolean;
+  /** 0-1: lit windows */
+  occupancy: number;
 };
 
 /** `news` items are the Mayor's headlines (no points) */
@@ -171,9 +199,66 @@ export type Session = {
   pending?: { turn: number; question: string };
   city: Building[];
   feed: CityEvent[];
+  /** correct check answers in a row */
+  streak?: number;
+  /** understanding vs cost, from src/game/metrics.ts */
+  metrics?: Metrics;
   points: number;
   mode: Mode;
   busy: boolean;
   status?: string;
   error?: string;
+};
+
+// ---- understanding vs cost (src/game/metrics.ts, docs/metrics.md) ----
+
+export type MetricKey = 'population' | 'treasury' | 'efficiency' | 'approval' | 'pollution';
+
+/** One user message, with the running totals after it. */
+export type TurnMetric = {
+  turn: number;
+  linesChanged: number;
+  /** running totals after this turn */
+  changed: number;
+  understood: number;
+  coverage: number | null;
+  debt: number;
+  cost: number;
+  costPerUnderstood: number | null;
+  /** this turn only */
+  costTurn: number;
+  tokensIn: number;
+  tokensOut: number;
+  specificity: number | null;
+};
+
+export type Mover = { turn: number; text: string; delta?: string; good?: boolean };
+
+export type Tip = {
+  id: 'new-chat' | 'specificity' | 'paste' | 'cheap-model' | 'walkthrough';
+  metric: MetricKey;
+  title: string;
+  body: string;
+  /** e.g. the user's own last prompt, rewritten */
+  example?: string;
+  action?: { label: string; message: 'saveNotes' | 'startLesson' };
+};
+
+export type Metrics = {
+  changed: number;
+  understood: number;
+  coverage: number | null;
+  debt: number;
+  cost: number;
+  costPerUnderstood: number | null;
+  specificity: { mean: number | null; trend: number | null; n: number; missing: Record<SpecFeature, number> };
+  series: TurnMetric[];
+  moved: Record<MetricKey, Mover[]>;
+  files: { file: string; lines: number; understood: number }[];
+  districts: Record<string, { lines: number; debt: number }>;
+  budget: Record<string, { in: number; out: number; cost: number }>;
+  /** 0 dirt, 1 paved, 2 paved + power lines */
+  roadTier: 0 | 1 | 2;
+  approvalLow: boolean;
+  tips: Tip[];
 };

@@ -8,6 +8,7 @@ run() is the CLI wrapper (prints to stdout); acp_mode.py calls handle() directly
   4. reply delivered        → stdout (CLI) or an ACP message chunk
   5. Cartographer (code)    → codemap.json        ┐ side files for the editor,
      Events (code)          → events.jsonl         │ written after the reply so
+       (incl. prompting tokens/cost, AI lines changed, prompt specificity: docs/metrics.md)
      Tutor (fast, editor)   → steps.json           │ they never delay it
      Mayor (fast, editor)   → mayor.jsonl          ┘ (Tutor and Mayor run side by side)
 In the editor, editor_activity.json (files opened, time spent, debug runs) feeds steps 1 and 2.
@@ -27,11 +28,12 @@ from openai import APIConnectionError, AuthenticationError
 
 from .activity import summarise
 from .cartographer import update_codemap
-from .config import Settings, load_settings
+from .config import Settings, estimate_cost_usd, load_settings
 from .mayor import civic_note
 from .fixer import build_fixer, history_input
 from .llm import Models
 from .persona import Reading, fallback, read_persona, update_profile
+from .specificity import pasted_code_lines, score as specificity_score
 from .reviewer import reply_is_complete, review, unverified_claim
 from .state import State
 from .tools import TurnContext
@@ -55,7 +57,7 @@ async def _turn(settings: Settings, state: State, message: str, ctx: TurnContext
     history = state.history()
     profile = state.read_json("profile.json", {})
     activity = summarise(state.read_json("editor_activity.json", {}))  # editor only; '' when headless
-    reading = await read_persona(models, message, history, profile, activity)
+    reading = await read_persona(models, message, history, profile, activity, ctx)
     box["reading"] = reading
 
     ctx.allow_edits = reading.should_edit
@@ -65,6 +67,7 @@ async def _turn(settings: Settings, state: State, message: str, ctx: TurnContext
     from agents import Runner
 
     result = await Runner.run(fixer, history_input(history, message), context=ctx, max_turns=60)
+    ctx.note_usage("fixer", getattr(models, "strong_name", "strong"), result)
     reply = str(result.final_output or "").strip()
     needs_tools = reading.intent in {"fix", "add_test", "undo", "explain", "hints", "review_attempt"}
     used_tools = any(item.type == "tool_call_output_item" for item in result.new_items)
@@ -82,6 +85,7 @@ async def _turn(settings: Settings, state: State, message: str, ctx: TurnContext
             + " Earlier conversation notes describe earlier turns, not actions you performed now."
         )})
         result = await Runner.run(fixer, continuation, context=ctx, max_turns=30)
+        ctx.note_usage("fixer", getattr(models, "strong_name", "strong"), result)
         reply = str(result.final_output or "").strip()
         used_tools = used_tools or any(item.type == "tool_call_output_item" for item in result.new_items)
         if (needs_tools and not used_tools) or not reply_is_complete(reply) or unverified_claim(reply, ctx):
@@ -178,6 +182,30 @@ async def _run(message: str) -> int:
     return 0
 
 
+def prompting_metrics(message: str, ctx: TurnContext, settings: Settings, reading: Reading | None) -> dict[str, Any]:
+    """Per-turn fields for the understanding-vs-cost metrics (docs/metrics.md). Pure code, no model calls.
+
+    Cost counts only the calls that answer the user's request (persona reader, fixer, reviewer). Groundwork's own
+    teaching calls (tutor, mayor) run after this and are never added: they are our cost, not the user's."""
+    tokens: dict[str, dict[str, Any]] = {}
+    for role, model, t_in, t_out in ctx.usage:
+        row = tokens.setdefault(role, {"in": 0, "out": 0, "cost_usd_est": 0.0})
+        row["in"] += t_in
+        row["out"] += t_out
+        row["cost_usd_est"] = round(row["cost_usd_est"] + estimate_cost_usd(model, t_in, t_out), 6)
+    cost = sum(r["cost_usd_est"] for r in tokens.values())
+    return {
+        "tokens": tokens,
+        "tokens_in": sum(r["in"] for r in tokens.values()),
+        "tokens_out": sum(r["out"] for r in tokens.values()),
+        "cost_usd_est": round(cost, 6),
+        "ai_lines_changed": {f: dict(n) for f, n in ctx.lines_changed.items()},
+        "specificity": specificity_score(message, settings.workspace, reading.off_limits if reading else ()),
+        "prompt_chars": len(message),
+        "pasted_code_lines": pasted_code_lines(message),
+    }
+
+
 async def _after(settings: Settings, state: State, message: str, reply: str, ctx: TurnContext, reading: Reading | None, models: Models | None, seconds: float) -> None:
     files_read = sorted(ctx.files_read)
     state.save_turn(message, reply, {"files_read": files_read, "files_changed": ctx.files_changed, "tests": ctx.tests[-3:]})
@@ -196,6 +224,7 @@ async def _after(settings: Settings, state: State, message: str, reply: str, ctx
         refused=ctx.refused,
         asked_question=reply.rstrip(" *_`\"')").endswith("?"),
         seconds=round(seconds, 1),
+        **prompting_metrics(message, ctx, settings, reading),
     )
     state.write_json(
         "codemap.json",

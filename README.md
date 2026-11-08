@@ -30,6 +30,11 @@ user message ─▶ ./agent  (prints "On it." / "Let me check." at once: time to
        history.json  profile.json  events.jsonl  codemap.json (cartographer.py)  steps.json (tutor.py, editor only)
 ```
 
+Each `events.jsonl` line also logs the **understanding vs cost** inputs: prompting tokens and estimated cost (persona
+reader, fixer and reviewer only, never the tutor or Mayor), AI lines changed per file, and prompt specificity
+(`agent_core/specificity.py`). The city's top-left panel turns them into coverage, debt, cost per understood line and
+tips; exact definitions are in [docs/metrics.md](docs/metrics.md). Editor tests: `cd editor && npm test`.
+
 Guard rails are code, not just prompt: when the user wants hints or explanations the Fixer gets **no edit tools**;
 files the user put off-limits can't be edited; data files can't be deleted without explicit confirmation.
 

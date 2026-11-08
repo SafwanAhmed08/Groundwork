@@ -26,6 +26,7 @@ class Models:
             max_retries=2,
             timeout=180.0,
         )
+        self.strong_name, self.fast_name = settings.model_strong, settings.model_fast  # for cost estimates
         self.strong = OpenAIChatCompletionsModel(model=settings.model_strong, openai_client=self.client)
         self.fast = OpenAIChatCompletionsModel(model=settings.model_fast, openai_client=self.client)
 

@@ -8,6 +8,7 @@ Everything the agent reads, changes and tests is recorded on TurnContext for the
 """
 from __future__ import annotations
 
+import difflib
 import os
 import re
 import subprocess
@@ -34,13 +35,43 @@ class TurnContext:
     files_changed: list[str] = field(default_factory=list)
     tests: list[dict[str, Any]] = field(default_factory=list)
     refused: list[str] = field(default_factory=list)
+    # AI-written lines per file this turn ({"added": n, "removed": n}), counted by the edit tools below.
+    lines_changed: dict[str, dict[str, int]] = field(default_factory=dict)
+    # Prompting usage for the calls that answer the user (persona reader, fixer, reviewer): (role, model, in, out).
+    usage: list[tuple[str, str, int, int]] = field(default_factory=list)
 
     def note_read(self, rel: str, start: int, end: int) -> None:
         self.files_read.setdefault(rel, []).append((start, end))
 
-    def note_change(self, rel: str) -> None:
+    def note_change(self, rel: str, before: str = "", after: str = "") -> None:
         if rel not in self.files_changed:
             self.files_changed.append(rel)
+        added, removed = count_line_changes(before, after)
+        tally = self.lines_changed.setdefault(rel, {"added": 0, "removed": 0})
+        tally["added"] += added
+        tally["removed"] += removed
+
+    def note_usage(self, role: str, model: str, result: Any) -> None:
+        """Record token usage from an Agents SDK run result. Never raises."""
+        try:
+            u = result.context_wrapper.usage
+            self.usage.append((role, str(model), int(u.input_tokens or 0), int(u.output_tokens or 0)))
+        except Exception:
+            pass
+
+
+def count_line_changes(before: str, after: str) -> tuple[int, int]:
+    """(added, removed) lines between two texts, as a unified diff would count them."""
+    if before == after:
+        return 0, 0
+    a, b = before.splitlines(), after.splitlines()
+    added = removed = 0
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if tag in ("replace", "delete"):
+            removed += i2 - i1
+        if tag in ("replace", "insert"):
+            added += j2 - j1
+    return added, removed
 
 
 Ctx = RunContextWrapper[TurnContext]
@@ -286,9 +317,10 @@ def restore_file(ctx: Ctx, path: str, ref: str) -> str:
             ["git", "show", f"{commit}:{rel}"], cwd=ctx.context.workspace,
             capture_output=True, check=True, timeout=30,
         ).stdout
+        old = full.read_text(encoding="utf-8", errors="replace") if full.is_file() else ""
         full.parent.mkdir(parents=True, exist_ok=True)
         full.write_bytes(content)
-        ctx.context.note_change(rel)
+        ctx.context.note_change(rel, old, content.decode("utf-8", errors="replace"))
         full.chmod(0o755 if mode == b"100755" else 0o644)
         if full.read_bytes() != content:
             return f"Restoration verification failed for {rel}. Inspect the diff before reporting success."
@@ -319,7 +351,7 @@ def edit_file(ctx: Ctx, path: str, old_text: str, new_text: str) -> str:
     if count > 1:
         return f"old_text appears {count} times. Include more surrounding lines so it is unique."
     full.write_text(text.replace(old_text, new_text, 1), encoding="utf-8")
-    ctx.context.note_change(rel)
+    ctx.context.note_change(rel, old_text, new_text)
     start = text[: text.index(old_text)].count("\n") + 1
     ctx.context.note_read(rel, start, start + new_text.count("\n"))
     return f"Edited {rel} around line {start}."
@@ -341,9 +373,13 @@ def write_file(ctx: Ctx, path: str, content: str) -> str:
         return msg
     if full.exists() and full.suffix.lower() in DATA_SUFFIXES and not ctx.context.destructive_confirmed:
         return f"{rel} holds data. Overwriting it could lose information. Ask the user first."
+    try:
+        old = full.read_text(encoding="utf-8", errors="replace") if full.is_file() else ""
+    except OSError:
+        old = ""
     full.parent.mkdir(parents=True, exist_ok=True)
     full.write_text(content, encoding="utf-8")
-    ctx.context.note_change(rel)
+    ctx.context.note_change(rel, old, content)
     return f"Wrote {rel} ({content.count(chr(10)) + 1} lines)."
 
 
@@ -365,8 +401,12 @@ def delete_file(ctx: Ctx, path: str) -> str:
         return f"Refused: {rel} holds data that would be lost. Explain the risk to the user and ask before deleting."
     if not full.is_file():
         return f"{rel} does not exist."
+    try:
+        old = full.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        old = ""
     full.unlink()
-    ctx.context.note_change(rel)
+    ctx.context.note_change(rel, old, "")
     return f"Deleted {rel}."
 
 

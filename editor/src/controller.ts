@@ -13,12 +13,15 @@ import {
   readCodeMap,
   readEditorEvents,
   readEvents,
+  readHistory,
   readMayor,
   readProfile,
   readWalkthrough,
   writeActivity,
 } from './agent/sideFiles';
 import { computeCity } from './game/city';
+import { computeMetrics } from './game/metrics';
+import { sessionNotes } from './game/notes';
 import { validateAnchor } from './context/snippets';
 import { readText, toUri, workspaceRoot } from './context/files';
 import { LessonSessions } from './lessonSessions';
@@ -195,6 +198,8 @@ export class Controller {
         case 'openMap':
           await vscode.commands.executeCommand('groundwork.openMap');
           return;
+        case 'saveNotes':
+          return await this.saveNotes();
         case 'newSession': {
           if (this.session.busy || this.transitioning) return;
           this.fx.clear();
@@ -402,13 +407,47 @@ export class Controller {
   private recomputeGame(announce: boolean, turn?: number) {
     const s = this.session;
     const dir = this.sideDir();
-    const game = computeCity(readEvents(dir), s.mode, readEditorEvents(dir), readMayor(dir));
+    const events = readEvents(dir);
+    const editorEvents = readEditorEvents(dir);
+    const game = computeCity(events, s.mode, editorEvents, readMayor(dir));
+    s.metrics = computeMetrics(events, readHistory(dir), editorEvents);
     s.city = game.buildings;
     s.feed = game.feed;
     s.points = game.points;
+    s.streak = game.streak;
     const fresh = turn === undefined ? [] : game.feed.filter((f) => f.turn === turn);
     if (announce) for (const r of fresh) if (r.points > 0 && !r.news) this.hub.post({ type: 'reward', points: r.points, reason: r.text });
     return fresh;
+  }
+
+  /** A markdown summary for a fresh chat, saved where the user picks (e.g. an Obsidian vault). Never the workspace. */
+  private async saveNotes(): Promise<void> {
+    const dir = this.sideDir();
+    const ws = workspaceRoot();
+    const project = ws ? path.basename(ws.fsPath) : 'project';
+    const date = new Date().toISOString().slice(0, 10);
+    const md = sessionNotes(readEvents(dir), readHistory(dir), this.session.metrics, { project, date, pendingQuestion: this.session.pending?.question });
+    const home = process.env.HOME || process.env.USERPROFILE || '';
+    const target = await vscode.window.showSaveDialog({
+      title: 'Save Groundwork session notes',
+      saveLabel: 'Save notes',
+      defaultUri: home ? vscode.Uri.file(path.join(home, `groundwork-${project}-${date}.md`)) : undefined,
+      filters: { Markdown: ['md'] },
+    });
+    if (!target) return;
+    const inside = (vscode.workspace.workspaceFolders ?? []).some((f) => {
+      const rel = path.relative(f.uri.fsPath, target.fsPath);
+      return !rel.startsWith('..') && !path.isAbsolute(rel);
+    });
+    if (inside) {
+      void vscode.window.showErrorMessage('Pick a folder outside this project (for example your notes vault): session notes are never written into the workspace.');
+      return;
+    }
+    await fs.promises.writeFile(target.fsPath, md, 'utf8');
+    this.buddy('cheer', `Notes saved to ${path.basename(target.fsPath)}. Start a new session and bring them in.`);
+    void vscode.window.showInformationMessage(`Groundwork notes saved: ${target.fsPath}`, 'Open').then((pick) => {
+      if (pick === 'Open') void vscode.window.showTextDocument(target);
+    });
   }
 
   private walk(): Walk {

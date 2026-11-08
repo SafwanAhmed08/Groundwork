@@ -1,13 +1,17 @@
 // The game. Every exchange (what you asked or answered, and Pip's reply) builds one building in your town.
 //   WHAT gets built: the Mayor, an observer agent that reads the exchange, picks the kind that fits the topic
 //                    (mayor.jsonl). If it didn't run, a kind is picked from what the exchange was about.
-//   HOW BIG: fixed rules from how it went (below), so points and sizes stay fair and predictable.
+//   HOW BIG: fixed rules from how it went (below), so points and sizes stay fair and predictable. An exchange that
+//            changed code is sized by its coverage (metrics.ts): the share of its AI lines you have shown you
+//            understand, so it grows when you later pass a check on that code. Unchecked AI code is scaffolding.
+//   WHERE:   in the district (top-level folder) of the file the exchange was about.
 //   FIRE:    in strict mode a skipped question sets that exchange's building on fire; the next correct answer puts
 //            out the oldest fire.
 // Everything is a pure function of the side files (events.jsonl, editor_events.jsonl, mayor.jsonl), so the town can
 // be rebuilt any time and always agrees with what happened. Tune the numbers here.
 import type { AgentEvent, Building, BuildingKind, BuildingSize, CityEvent, EditorEvent, MayorNote, Mode } from '../shared/types';
 import { KINDS } from '../shared/types';
+import { district, turnCoverage, understanding } from './metrics';
 
 export const POINTS = {
   checkCorrect: 40,
@@ -23,6 +27,8 @@ export const POINTS = {
   /** a debugger run of at least 20 s before asking */
   debugged: 5,
 };
+
+const OCCUPANCY: Record<BuildingSize, number> = { kiosk: 0.25, small: 0.5, full: 0.85, landmark: 1 };
 
 /** Only source code counts as "exploring"; READMEs, data and config files don't. */
 const CODE = /\.(py|pyi|ts|tsx|js|jsx|mjs|go|rs|java|kt|rb|php|cs|swift|vue|svelte|sql)$/i;
@@ -41,7 +47,7 @@ export function computeCity(
   mode: Mode,
   editorEvents: EditorEvent[] = [],
   mayor: MayorNote[] = [],
-): { buildings: Building[]; feed: CityEvent[]; points: number } {
+): { buildings: Building[]; feed: CityEvent[]; points: number; streak: number } {
   const feed: CityEvent[] = [];
   const buildings: Building[] = [];
   const notes = new Map(mayor.map((n) => [n.turn, n]));
@@ -66,6 +72,7 @@ export function computeCity(
   };
 
   const turns = events.filter((e) => e.kind === 'turn');
+  const coverage = turnCoverage(understanding(turns));
 
   // Questions the user skipped with the Skip button (the exchange that asked it is the one before the next message).
   const skipped = new Set(editorEvents.filter((ev) => ev.skipped_question).map((ev) => ev.turn - 1));
@@ -116,14 +123,26 @@ export function computeCity(
       award(e.turn, POINTS.explored, 'Explored the code');
     }
 
+    // Exchanges that changed code: size and lit windows from how much of that code is understood now.
+    const cov = coverage.get(e.turn);
+    if (cov !== undefined) {
+      const bySize: BuildingSize = cov >= 0.99 ? 'full' : cov >= 0.5 ? 'small' : 'kiosk';
+      size = size === 'landmark' && cov >= 0.99 ? 'landmark' : bySize;
+    }
+    const finalSize = size ?? 'kiosk';
     const note = notes.get(e.turn);
+    const about = e.files_changed[0] ?? e.files_read.find(isCode) ?? e.files_read[0];
     buildings.push({
       id: `t${e.turn}`,
       kind: note?.kind && KINDS.includes(note.kind) ? note.kind : fallbackKind(e),
-      size: size ?? 'kiosk',
+      size: finalSize,
       turn: e.turn,
       label: note?.building_name || 'New building',
       story: note?.headline,
+      district: about ? district(about) : '(root)',
+      coverage: cov,
+      scaffolding: cov === 0,
+      occupancy: cov ?? OCCUPANCY[finalSize],
     });
     if (skipped.has(e.turn) && mode === 'strict') burn(buildings[buildings.length - 1], e.turn + 1, 'Skipped the question');
   });
@@ -131,5 +150,5 @@ export function computeCity(
   // The Mayor's headlines go in the news feed.
   for (const n of mayor) if (n.headline) feed.push({ turn: n.turn, points: 0, text: n.headline, news: true });
   feed.sort((a, b) => a.turn - b.turn || Number(!!a.news) - Number(!!b.news));
-  return { buildings, feed, points };
+  return { buildings, feed, points, streak };
 }
