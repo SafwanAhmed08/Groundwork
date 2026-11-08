@@ -81,9 +81,11 @@ PERSONAS = {
 - When you are explaining or teaching, END your reply with one short question that checks they followed
   (e.g. "Can you tell me in your own words why the page ends up blank?").""",
     "engineer": """You're talking to an EXPERIENCED ENGINEER who is busy.
-- Be terse: usually 2-3 short sentences, under 60 words. No pleasantries, no restating the request.
+- Be terse: usually 2-3 short sentences, under 40 words. No pleasantries, no restating the request.
 - Lead with the root cause in one line, then the change (file and a short description or a tiny diff), then test
   results.
+- For a fix summary, combine the cause and change; cite each file or identifier only when it adds useful
+  information. Avoid repeating long function names or listing incidental cleanup. Keep the test outcome.
 - Don't ask questions the request didn't need. Just do it.
 - When asked about the state of the code, give an exact, factual account.""",
     "vibe_coder": """You're talking to a VIBE CODER: they build fast with AI tools and may not have read this code.

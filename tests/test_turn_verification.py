@@ -110,6 +110,33 @@ class TurnVerificationTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ReviewerTests(unittest.IsolatedAsyncioTestCase):
+    async def test_engineer_fix_summary_is_shortened_without_losing_outcome(self):
+        original = (
+            "The worker caught a validation error and returned an empty value, so its caller treated the failed "
+            "request as successful. Updated the worker to let the error reach the caller and updated the caller "
+            "to return a useful error response with the failure message. Removed an unused import. All 3 tests pass."
+        )
+        rewrite = "Let validation errors reach the caller in `worker.py`; `api.py` now returns the failure message instead of an empty success response. All 3 tests pass."
+        ctx = TurnContext(workspace=Path.cwd())
+        ctx.tests.append({"ok": True})
+        self.assertGreater(reviewer.word_count(original), 40)
+        self.assertLessEqual(reviewer.word_count(original), 60)
+        with patch.object(reviewer, "Agent"), patch.object(
+            reviewer.Runner, "run", AsyncMock(return_value=result(rewrite))
+        ) as run:
+            reply = await reviewer.review(SimpleNamespace(fast="mock"), original, "engineer", ctx,
+                                          intent="fix", request="Make the smallest fix.")
+        self.assertEqual(reply, rewrite)
+        run.assert_awaited_once()
+
+    async def test_compact_engineer_summary_does_not_add_a_model_call(self):
+        reply = "The caller now reports validation failures instead of returning an empty success response. All 3 tests pass."
+        ctx = TurnContext(workspace=Path.cwd())
+        ctx.tests.append({"ok": True})
+        with patch.object(reviewer.Runner, "run", AsyncMock()) as run:
+            self.assertEqual(await reviewer.review(SimpleNamespace(fast="mock"), reply, "engineer", ctx), reply)
+        run.assert_not_awaited()
+
     async def test_shortening_cannot_drop_the_caller_from_a_hint(self):
         original = ("Trace the failure through the helper. " * 20
                     + "Compare `worker.py:12` with its consumer in `api.py:30`. What does the caller receive?")
