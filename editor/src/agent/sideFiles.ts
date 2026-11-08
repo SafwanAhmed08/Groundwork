@@ -1,7 +1,7 @@
 // Reads and writes the side files in STATE_DIR/groundwork_<session>/ shared with the agent.
 import * as fs from 'fs';
 import * as path from 'path';
-import type { AgentEvent, CodeMap, EditorEvent, MayorNote, Profile, Walkthrough } from '../shared/types';
+import type { AgentEvent, CodeMap, EditorEvent, HistoryTurn, MayorNote, Profile, Walkthrough } from '../shared/types';
 
 function readJson<T>(file: string): T | undefined {
   try {
@@ -27,6 +27,10 @@ export const readProfile = (dir: string): Profile => readJson<Profile>(path.join
 export const readEvents = (dir: string): AgentEvent[] => readJsonl<AgentEvent>(path.join(dir, 'events.jsonl'));
 export const readMayor = (dir: string): MayorNote[] => readJsonl<MayorNote>(path.join(dir, 'mayor.jsonl'));
 export const readEditorEvents = (dir: string): EditorEvent[] => readJsonl<EditorEvent>(path.join(dir, 'editor_events.jsonl'));
+export const readHistory = (dir: string): HistoryTurn[] => {
+  const h = readJson<HistoryTurn[]>(path.join(dir, 'history.json'));
+  return Array.isArray(h) ? h : [];
+};
 export const readCodeMap = (dir: string): CodeMap => readJson<CodeMap>(path.join(dir, 'codemap.json')) ?? { files: {}, edges: [] };
 
 export function readWalkthrough(dir: string): Walkthrough | undefined {

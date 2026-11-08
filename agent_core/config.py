@@ -11,6 +11,23 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
+# ESTIMATES ONLY: USD per 1M tokens, per model name, for the "prompting cost" metric (docs/metrics.md).
+# The gateway exposes aliases, so `strong` is priced like a Pro-class Gemini model and `fast` like a Flash-class
+# one. The real gateway bill may differ. This is the only place prices live.
+PRICES_PER_1M_USD: dict[str, dict[str, float]] = {
+    "strong": {"input": 1.25, "output": 10.00},
+    "fast": {"input": 0.30, "output": 2.50},
+    "gemini-2.5-pro": {"input": 1.25, "output": 10.00},
+    "gemini-2.5-flash": {"input": 0.30, "output": 2.50},
+    "default": {"input": 1.25, "output": 10.00},
+}
+
+
+def estimate_cost_usd(model: str, tokens_in: int, tokens_out: int) -> float:
+    """Estimated USD for one call, from PRICES_PER_1M_USD (falls back to the `default` row)."""
+    p = PRICES_PER_1M_USD.get(model) or PRICES_PER_1M_USD["default"]
+    return (tokens_in * p["input"] + tokens_out * p["output"]) / 1_000_000
+
 
 def _load_env_file(path: Path) -> dict[str, str]:
     out: dict[str, str] = {}

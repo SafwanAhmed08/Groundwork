@@ -31,6 +31,8 @@ export type ToExt =
   | { type: 'openTab' }
   | { type: 'openCity' }
   | { type: 'openMap' }
+  /** write a markdown summary of the session to a file the user picks (never inside the workspace) */
+  | { type: 'saveNotes' }
   | { type: 'newSession' };
 
 export type BuddyMood = 'idle' | 'point' | 'cheer' | 'worry' | 'think';

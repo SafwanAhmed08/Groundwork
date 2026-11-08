@@ -99,10 +99,13 @@ def _context_text(message: str, history: list[dict[str, Any]], profile: dict[str
     )
 
 
-async def read_persona(models: Models | None, message: str, history: list[dict[str, Any]], profile: dict[str, Any], activity: str = "") -> Reading:
+async def read_persona(models: Models | None, message: str, history: list[dict[str, Any]], profile: dict[str, Any], activity: str = "", ctx: Any = None) -> Reading:
+    """ctx (a TurnContext, optional) receives this call's token usage for the prompting-cost metric."""
     if models is not None:
         try:
             result = await Runner.run(_agent(models), _context_text(message, history, profile, activity), max_turns=1)
+            if ctx is not None:
+                ctx.note_usage("persona", getattr(models, "fast_name", "fast"), result)
             reading = result.final_output
             if isinstance(reading, Reading):
                 return _stabilise(reading, profile)

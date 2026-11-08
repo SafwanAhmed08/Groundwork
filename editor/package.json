@@ -181,8 +181,9 @@
     "build": "node esbuild.mjs",
     "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc --noEmit",
-    "check": "npm run typecheck && npm run build",
-    "demo": "node scripts/make-demo.mjs"
+    "check": "npm run typecheck && npm test && npm run build",
+    "demo": "node scripts/make-demo.mjs",
+    "test": "node scripts/test.mjs"
   },
   "devDependencies": {
     "@types/node": "^20.19.43",

@@ -7,6 +7,7 @@ results/
 vendor/
 editor/node_modules/
 editor/dist/
+editor/dist-test/
 *.vsix
 .venv-old
 .idea
