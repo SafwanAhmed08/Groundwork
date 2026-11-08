@@ -1,0 +1,10 @@
+# Package only what the installed extension runs: the bundled code, the webviews and the icon.
+src/**
+webview/**
+tests/**
+scripts/**
+node_modules/**
+**/*.map
+esbuild.mjs
+tsconfig.json
+package-lock.json

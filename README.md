@@ -48,8 +48,81 @@ overwritten, emptied or deleted without explicit confirmation. Test results iden
 | `requirements-agent.txt` | `openai-agents`, installed to `vendor/` at image build | yes |
 | `requirements-acp.txt` | ACP SDK for `./agent --acp` (JetBrains Air), installed to `vendor/` by hand | no |
 | `editor/` | VS Code extension: chat panel, highlights, Pip, city | no |
+| `release/groundwork-editor-0.0.1.vsix` | The VS Code extension, prebuilt and ready to install | no |
+| `config/vscode-settings.json` | The Groundwork settings to paste into VS Code | no |
+| `.vscode/` | This repo's VS Code config: F5 launch of the extension, build task, Python env file | no |
 | `scripts/try_session.py` | Run a multi-message session locally without Docker | no |
+| `docs/pitch/` | Pitch decks (self-contained HTML; `python docs/pitch/build.py` rebuilds them) | no |
 | `kit/` | InstaLily's judging kit and sample pack (don't edit) | no |
+
+## Running locally
+
+Everything needed to run Groundwork without our machines. Tested on Windows 11 and macOS.
+
+**Editor and tools**
+
+| What | Version we used | Needed for |
+|---|---|---|
+| Visual Studio Code | 1.145.2 (the extension needs 1.90 or newer) | the editor experience |
+| Python | 3.12 (3.11.9 also tested on Windows) | the agent |
+| Git | 2.43 | the agent's undo/diff tools; the editor commits each message |
+| Node.js / npm | 22.19 / 10.9 | only to rebuild the extension from source |
+| Docker Desktop | any recent | only for the official `kit` runs |
+| JetBrains Air (optional) | with `agent-client-protocol` 0.12.1 | only for `./agent --acp` |
+
+**Plugins / extensions**
+
+| Extension | Version | Where |
+|---|---|---|
+| Groundwork (ours) | 0.0.1 | `release/groundwork-editor-0.0.1.vsix` (source in `editor/`) |
+
+No third-party VS Code extensions are required. The agent's Python packages are pinned in `requirements-agent.txt`
+(`openai-agents` 0.24.0) and installed into `vendor/`; dev tools (judging kit, pytest) are in `requirements-dev.txt`.
+
+**From a fresh clone**
+
+```bash
+git clone <this repo> groundwork && cd groundwork
+python3.12 -m venv .venv
+source .venv/bin/activate                                   # Windows: .venv\Scripts\activate
+pip install -r requirements-dev.txt                         # judging kit + pytest
+python -m pip install --target vendor -r requirements-agent.txt
+# .env (the gateway settings) came with InstaLily's starter repo; otherwise: cp .env.example .env and add your key
+python kit/contract/conformance/check.py --cmd "python agent"   # 9 passed, no model needed
+```
+
+Instead of `.env`, you can export `MODEL_BASE_URL`, `MODEL_API_KEY`, `MODEL_NAME` (`strong`), `MODEL_NAME_FAST`
+(`fast`) and `MODEL_NAME_EMBED` (`embed`); environment variables always win over `.env`.
+
+**Start a session**
+
+1. *As the judging harness does* (one process per message; the same `SESSION_ID` continues the conversation):
+   ```bash
+   export WORKSPACE=/path/to/a/git/project STATE_DIR=/tmp/groundwork-state SESSION_ID=demo
+   echo "Why does a declined card show a blank page?" | python agent
+   echo "Fix it, smallest change please." | python agent
+   ```
+   PowerShell: `$env:WORKSPACE="C:\path\to\project"; $env:STATE_DIR="$env:TEMP\groundwork-state"; $env:SESSION_ID="demo"`
+   then `"Why does a declined card show a blank page?" | .venv\Scripts\python.exe agent`.
+2. *In VS Code* (the full experience: Guide panel, Pip, highlights, lessons, city):
+   - `code --install-extension release/groundwork-editor-0.0.1.vsix` (or Extensions → … → Install from VSIX).
+   - Copy the settings from `config/vscode-settings.json` into your User settings and fill in the two paths.
+   - Open a project that is a git repository. For a ready-made one: `cd editor && npm install && npm run demo`
+     creates `../../groundwork-demo`. Click the Groundwork icon in the activity bar and ask a question.
+   - Developing the extension instead: open this repo in VS Code and press **F5** (`.vscode/launch.json`); it builds
+     the extension and opens `../groundwork-demo`, and finds the agent automatically. Still set `groundwork.python`
+     to `.venv`'s Python so the agent's test runs find pytest (required on Windows).
+3. *In JetBrains Air*: see [Run in JetBrains Air](#run-in-jetbrains-air).
+
+To rebuild the extension package: `cd editor && npm install && npm run build && npx @vscode/vsce@3.2.1 package
+--no-dependencies --allow-missing-repository --skip-license -o ../release/groundwork-editor-0.0.1.vsix`.
+
+**Not committed**
+
+- Gateway credentials: this repo's `.env` is InstaLily's team development key from their starter commit. Running it
+  anywhere else, use your own key in `.env` (template: `.env.example`) or the environment variables above.
+- `vendor/`, `.venv/`, `editor/node_modules/`, `editor/dist/`: rebuilt by the steps above.
+- Session memory: in `STATE_DIR` (terminal) or VS Code's extension storage (editor); nothing else to copy.
 
 ## Setup
 
@@ -101,10 +174,11 @@ The extension runs `../agent` with `GROUNDWORK_EDITOR=1` and reads the side file
 On Windows, set `groundwork.python` to a Python that has pytest, with forward slashes (`C:/.../python.exe`).
 
 Lesson flow:
-- A new question while a parent lesson exists opens a child session. Its conversation and quiz are separate;
-  both sessions use the same project files. Further questions inside a child stay in that child (one level only).
-- **Back to original lesson** stays in the bottom composer, above the inputs, outside the scrolling answers.
-  It restores the parent's exact step, question and completion state. Saved children can be resumed there too.
+- **Send** always continues the same chat. A side lesson opens only when you press **Side lesson ↗**. Its
+  conversation and quiz are separate; both use the same project files (one level only). What you explored there is
+  passed to the main chat's next message as background, once. The town and points belong to the main chat.
+- **Back to main chat** sits in the bottom composer and restores the main chat's exact step, question and
+  completion state. Side lessons can be reopened from **Side lessons (n)**.
 - **Quiz answer** is a separate input. It appears only after **Finish lesson** on the final step. Merely reaching
   the last step, choosing **Exit**, or choosing **Not now** does not unlock it. Every new lesson starts incomplete.
 - Returning never reverts code. If shared files changed, old highlights and the quiz pause until you explicitly

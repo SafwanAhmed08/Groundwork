@@ -1,0 +1,20 @@
+// Groundwork settings for VS Code. Copy these into your User settings
+// (Ctrl/Cmd+Shift+P → "Preferences: Open User Settings (JSON)") after installing release/groundwork-editor-0.0.1.vsix.
+// Use absolute paths with forward slashes, also on Windows.
+{
+  // Folder that contains the `agent` file (this repo). Needed when the extension is installed from the .vsix.
+  // (When run with F5 from this repo it is found automatically.)
+  "groundwork.agentPath": "/absolute/path/to/this/repo",
+
+  // A Python 3.12 (3.11 works) that has pytest, i.e. this repo's .venv. Required on Windows.
+  // macOS/Linux: "/absolute/path/to/this/repo/.venv/bin/python"
+  // Windows:     "C:/absolute/path/to/this/repo/.venv/Scripts/python.exe"
+  "groundwork.python": "/absolute/path/to/this/repo/.venv/bin/python",
+
+  // "lenient": questions are optional. "strict": right answers score double, wrong ones nothing, and skipping a
+  // check on code the agent changed sets that building on fire. Neither mode blocks you.
+  "groundwork.mode": "lenient",
+
+  // Light up flows, connections and "where is it" answers in the code automatically (Esc clears them).
+  "groundwork.autoHighlight": true
+}
