@@ -3,7 +3,7 @@
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
-import { execFile, spawn } from 'child_process';
+import { execFile, execFileSync, spawn } from 'child_process';
 import { StringDecoder } from 'string_decoder';
 
 export type AgentSpec = { cmd: string; args: string[]; cwd: string; agentFile: string };
@@ -17,6 +17,12 @@ export function findAgent(ctx: vscode.ExtensionContext): AgentSpec | undefined {
   if (!fs.existsSync(agentFile)) return undefined;
   const python = cfg.get<string>('python')?.trim();
   if (python || process.platform === 'win32') return { cmd: python || 'python', args: [agentFile], cwd: dir, agentFile };
+  for (const candidate of ['python3.12', 'python']) {
+    try {
+      execFileSync(candidate, ['--version'], { cwd: dir, stdio: 'ignore', windowsHide: true });
+      return { cmd: candidate, args: [agentFile], cwd: dir, agentFile };
+    } catch { /* try the next installed interpreter */ }
+  }
   return { cmd: agentFile, args: [], cwd: dir, agentFile };
 }
 
@@ -50,10 +56,12 @@ export class AgentRun {
       const timer = setTimeout(() => this.stop(), timeoutMs);
       this.onStopped = () => finish(null); // Stop must free the panel now, even if a grandchild still holds the pipes
       child.stdout?.on('data', (b: Buffer) => {
+        if (done) return;
         stdout += out.write(b);
         onOutput(stdout);
       });
       child.stderr?.on('data', (b: Buffer) => (stderr += b.toString('utf8')));
+      child.stdin?.on('error', (err) => { stderr += `\n${err.message}`; });
       child.on('error', (err) => finish(-1, `\n${err.message}`));
       child.on('close', (code) => finish(code));
       child.stdin?.end(message, 'utf8');
@@ -71,9 +79,14 @@ export class AgentRun {
       if (process.platform === 'win32') execFile('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true }, () => undefined);
       else {
         try {
-          process.kill(-pid, 'SIGKILL');
+          process.kill(-pid, 'SIGTERM');
+          const cleanup = setTimeout(() => {
+            try { process.kill(-pid, 'SIGKILL'); } catch { /* already exited */ }
+          }, 2000);
+          cleanup.unref();
+          this.child?.once('exit', () => clearTimeout(cleanup));
         } catch {
-          this.child?.kill('SIGKILL');
+          this.child?.kill('SIGTERM');
         }
       }
     }
@@ -116,10 +129,18 @@ export async function isGitRepo(cwd: string): Promise<boolean> {
   return (await git(cwd, ['rev-parse', '--is-inside-work-tree'])) === 'true';
 }
 
+export async function isCleanGitRepo(cwd: string): Promise<boolean> {
+  return (await isGitRepo(cwd)) && !(await git(cwd, ['status', '--porcelain']));
+}
+
 /** The harness commits the workspace after every message; we do the same so the agent's undo/diff tools work. */
-export async function commitTurn(cwd: string, turn: number): Promise<void> {
+export async function commitTurn(cwd: string, turn: number, files: string[]): Promise<void> {
   if (!(await isGitRepo(cwd))) return;
+  const paths = [...new Set(files)].filter((file) => file && !path.isAbsolute(file) &&
+    !file.replace(/\\/g, '/').split('/').some((part) => part === '..' || part === '.git'));
+  if (!paths.length) return;
   if (!(await git(cwd, ['status', '--porcelain']))) return;
-  await git(cwd, ['add', '-A']);
-  await git(cwd, ['-c', 'user.name=Groundwork', '-c', 'user.email=groundwork@localhost', 'commit', '-q', '-m', `groundwork: message ${turn}`]);
+  await git(cwd, ['add', '-A', '--', ...paths]);
+  await git(cwd, ['-c', 'user.name=Groundwork', '-c', 'user.email=groundwork@localhost',
+    'commit', '--only', '-q', '-m', `groundwork: message ${turn}`, '--', ...paths]);
 }

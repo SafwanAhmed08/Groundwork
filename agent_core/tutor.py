@@ -127,8 +127,12 @@ def _steps(w: Walkthrough, workspace: Path, files_read: dict[str, list[tuple[int
             rel = rel[2:]
         if rel not in known:  # the model sometimes drops a folder: match on the file name
             rel = next((k for k in known if k.endswith("/" + rel) or k == rel), rel)
-        path = workspace / rel
-        if not path.is_file():
+        path = (workspace / rel).resolve()
+        try:
+            rel = path.relative_to(workspace.resolve()).as_posix()
+        except ValueError:
+            continue
+        if rel not in known or not path.is_file():
             continue
         n = len(path.read_text(encoding="utf-8", errors="replace").splitlines())
         start = max(1, min(s.start_line, n))
@@ -186,8 +190,12 @@ def _trail(w: "Walkthrough", workspace: Path, sources: dict[str, list[tuple[int,
             rel = rel[2:]
         if rel not in known:
             rel = next((k for k in known if k.endswith("/" + rel) or k == rel), rel)
-        path = workspace / rel
-        if not path.is_file():
+        path = (workspace / rel).resolve()
+        try:
+            rel = path.relative_to(workspace.resolve()).as_posix()
+        except ValueError:
+            continue
+        if rel not in known or not path.is_file():
             continue
         n = len(path.read_text(encoding="utf-8", errors="replace").splitlines())
         start = max(1, min(pl.start_line, n))

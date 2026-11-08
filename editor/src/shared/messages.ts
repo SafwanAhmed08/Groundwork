@@ -26,7 +26,7 @@ export type ToExt =
   | { type: 'stepBy'; delta: number }
   /** hover (open: false) highlights only if the file is visible; click (open: true) opens it */
   | { type: 'hoverAnchor'; anchor?: Anchor; open?: boolean }
-  /** a file reference in a reply, e.g. "shop/orders.py" or "shop/orders.py:14" */
+  /** a file reference in a reply, e.g. "app/tasks.py" or "app/tasks.py:14" */
   | { type: 'openRef'; ref: string }
   | { type: 'replay' }
   /** light up a message's flow / connections in the code (all of it, or one stop), or turn the highlights off */

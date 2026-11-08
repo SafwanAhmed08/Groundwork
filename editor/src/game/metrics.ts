@@ -64,7 +64,10 @@ export const district = (file: string) => (file.includes('/') ? file.split('/')[
 const usd = (n: number) => `$${n.toFixed(4)}`;
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 const linesOf = (e: AgentEvent) => Object.entries(e.ai_lines_changed ?? {}).map(([file, n]) => ({ file, lines: (n.added || 0) + (n.removed || 0) })).filter((c) => c.lines > 0);
-const testsPassed = (e: AgentEvent) => e.tests.length > 0 && e.tests[e.tests.length - 1].ok;
+const testsPassed = (e: AgentEvent) => {
+  const last = e.tests[e.tests.length - 1];
+  return !!last?.ok && (e.revision === undefined || last.revision === e.revision);
+};
 
 type Chunk = { file: string; turn: number; lines: number; credit: number };
 

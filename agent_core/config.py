@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import os
 import re
+import math
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -80,18 +82,21 @@ def load_settings(
     """Build settings from env/.env. The three overrides let one long-running process (ACP mode) serve sessions
     with different project folders; anything left as None comes from WORKSPACE / STATE_DIR / SESSION_ID as before."""
     file_env = _load_env_file(ROOT / ".env")
-    file_env.update(_load_env_file(Path.cwd() / ".env"))
 
     def get(name: str, default: str = "") -> str:
-        return (os.environ.get(name) or file_env.get(name) or default).strip()
+        # Even an explicitly empty variable wins over the development .env.
+        # Never take credentials or workspace paths from the project being inspected.
+        return os.environ.get(name, file_env.get(name, default)).strip()
 
     try:
         turn_timeout = float(get("TURN_TIMEOUT_SEC", "600"))
     except ValueError:
         turn_timeout = 600.0
+    if not math.isfinite(turn_timeout) or turn_timeout <= 0:
+        turn_timeout = 600.0
     return Settings(
         workspace=(Path(workspace).expanduser() if workspace is not None else Path(get("WORKSPACE", os.getcwd()))).resolve(),
-        state_dir=(Path(state_dir).expanduser() if state_dir is not None else Path(get("STATE_DIR", "."))).resolve(),
+        state_dir=(Path(state_dir).expanduser() if state_dir is not None else Path(get("STATE_DIR") or str(Path(tempfile.gettempdir()) / "groundwork-state"))).resolve(),
         session_id=session_id if session_id is not None else get("SESSION_ID", "default"),
         base_url=get("MODEL_BASE_URL"),
         api_key=get("MODEL_API_KEY"),

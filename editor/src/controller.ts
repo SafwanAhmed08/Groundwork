@@ -6,7 +6,7 @@ import * as path from 'path';
 import type { Anchor, ChatMessage, Mode, Session, Walk } from './shared/types';
 import type { BuddyMood, Meta, ToExt } from './shared/messages';
 import { uid } from './shared/ids';
-import { AgentRun, changedFiles, commitTurn, findAgent, headSha, isGitRepo, sideDir } from './agent/runner';
+import { AgentRun, changedFiles, commitTurn, findAgent, headSha, isCleanGitRepo, isGitRepo, sideDir } from './agent/runner';
 import {
   appendEditorEvent,
   carryProfile,
@@ -257,6 +257,7 @@ export class Controller {
     const ws = workspaceRoot();
     if (!spec) throw new Error('Could not find ./agent. Set groundwork.agentPath to your team repo folder.');
     if (!ws) throw new Error('Open the project folder first.');
+    const canCommit = await isCleanGitRepo(ws.fsPath);
     if (/[\\/]/.test(spec.cmd) && !fs.existsSync(spec.cmd)) {
       throw new Error(`groundwork.python points to "${spec.cmd}", which doesn't exist. Use forward slashes in settings.json, e.g. C:/path/to/python.exe.`);
     }
@@ -325,9 +326,11 @@ export class Controller {
     const before = await headSha(ws.fsPath);
     this.fx.clearEdits();
     this.follower.start(ws, before);
-    this.run = new AgentRun();
-    const result = await this.run
+    const activeRun = new AgentRun();
+    this.run = activeRun;
+    const result = await activeRun
       .run(spec, message, env, (soFar) => {
+        if (s !== this.session) return;
         reply.text = soFar;
         if (!s.status?.startsWith('Editing')) s.status = 'Working on it…';
         this.pushSoon();
@@ -336,14 +339,16 @@ export class Controller {
         this.tracker.paused = false;
         this.follower.stop();
       });
-    this.run = undefined;
+    if (this.run === activeRun) this.run = undefined;
+    if (s !== this.session) return;
     reply.text = result.stdout.trim() || (result.stopped ? '(stopped)' : '(no reply)');
     reply.pending = false;
     if (result.code !== 0 && !result.stopped) s.error = `The agent exited with code ${result.code}. ${result.stderr.slice(-300)}`;
     s.status = 'Updating your city…';
     this.pushState();
 
-    await commitTurn(ws.fsPath, turn);
+    const event = readEvents(sideDir(this.stateDir(), s.id)).find((e) => e.turn === turn);
+    if (canCommit && !result.stopped && event) await commitTurn(ws.fsPath, turn, event.files_changed);
     const after = await headSha(ws.fsPath);
     s.changes[turn] = await changedFiles(ws.fsPath, before, after);
     s.turnInfo[turn] = { files_read: [], files_changed: s.changes[turn].map((c) => c.file), before, after };
@@ -380,7 +385,12 @@ export class Controller {
     const walk = readWalkthrough(dir);
     const fresh = walk && walk.turn === turn ? walk : undefined;
     if (fresh) {
-      for (const step of fresh.steps) step.anchor = (await validateAnchor(step.anchor)) ?? step.anchor;
+      const valid = [];
+      for (const step of fresh.steps) {
+        const anchor = await validateAnchor(step.anchor);
+        if (anchor) valid.push({ ...step, anchor });
+      }
+      fresh.steps = valid;
       s.walkthrough = fresh;
       s.currentStep = 0;
       s.completedLessonTurn = undefined;

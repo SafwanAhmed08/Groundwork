@@ -13,6 +13,7 @@ editor
 docs
 scripts
 .vscode
+tests
 .env
 .env.*
 *.pem

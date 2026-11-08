@@ -191,7 +191,7 @@
     "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc --noEmit",
     "check": "npm run typecheck && npm run build",
-    "test": "node scripts/test.mjs",
+    "test": "node scripts/test.mjs && node scripts/check-core.mjs",
     "demo": "node scripts/make-demo.mjs"
   },
   "devDependencies": {

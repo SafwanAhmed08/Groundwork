@@ -32,7 +32,7 @@ from .config import Settings, estimate_cost_usd, load_settings
 from .mayor import civic_note
 from .fixer import build_fixer, history_input
 from .llm import Models
-from .persona import Reading, fallback, read_persona, update_profile
+from .persona import Reading, read_persona, update_profile
 from .specificity import pasted_code_lines, score as specificity_score
 from .reviewer import reply_is_complete, review, teaching_gap, unverified_claim
 from .state import State
@@ -45,12 +45,13 @@ _TRACE_LINE = re.compile(r'^\s*(Traceback \(most recent call last\)|File "[^"]+"
 
 
 def _budget(settings: Settings) -> float:
-    return max(60.0, min(settings.turn_timeout - 60.0, 540.0))
+    reserve = min(12.0, settings.turn_timeout * 0.2)
+    return max(0.05, min(settings.turn_timeout - reserve, 540.0))
 
 
 async def _turn(settings: Settings, state: State, message: str, ctx: TurnContext, box: dict[str, Any]) -> str:
     if not settings.has_model:
-        box["reading"] = fallback(message, state.history(), state.read_json("profile.json", {}))
+        box["reading"] = await read_persona(None, message, state.history(), state.read_json("profile.json", {}))
         return NO_MODEL
     models = Models(settings)
     box["models"] = models
@@ -60,6 +61,7 @@ async def _turn(settings: Settings, state: State, message: str, ctx: TurnContext
     reading = await read_persona(models, message, history, profile, activity, ctx)
     box["reading"] = reading
 
+    ctx.intent = reading.intent
     ctx.allow_edits = reading.should_edit
     ctx.protected = list(reading.off_limits)
     ctx.destructive_confirmed = reading.destructive_confirmed
@@ -108,6 +110,10 @@ def _polish(reply: str, reading: Reading | None, ctx: TurnContext) -> str:
     reply = re.sub(r"\n{3,}", "\n\n", reply)
     if not reply:
         reply = _honest_partial(ctx, "I didn't manage to put together an answer.")
+    if ctx.files_changed and (not ctx.tests or ctx.tests[-1].get("revision", ctx.revision) != ctx.revision):
+        reply += "\n\nThe latest changes have not been verified by a test run."
+    elif ctx.files_changed and not ctx.tests[-1]["ok"]:
+        reply += "\n\nVerification is incomplete: the latest test run did not pass."
     if reading is None:
         return reply
     wants_check = (reading.persona == "beginner" and reading.intent in TEACHING_INTENTS) or (
@@ -132,7 +138,7 @@ class Turn:
 
     def __post_init__(self) -> None:
         self.state = State(self.settings)
-        self.ctx = TurnContext(workspace=self.settings.workspace)
+        self.ctx = TurnContext(workspace=self.settings.workspace, deadline=time.monotonic() + _budget(self.settings))
 
 
 async def handle(turn: Turn) -> str:
@@ -154,9 +160,10 @@ async def handle(turn: Turn) -> str:
 
     reading: Reading | None = turn.box.get("reading")
     models: Models | None = turn.box.get("models")
-    if reading is not None and models is not None and reply and reply != NO_MODEL:
+    remaining = ctx.deadline - time.monotonic()
+    if reading is not None and models is not None and reply and reply != NO_MODEL and remaining > 1:
         try:
-            reply = await asyncio.wait_for(review(models, reply, reading.persona, ctx, intent=reading.intent, request=turn.message), 45)
+            reply = await asyncio.wait_for(review(models, reply, reading.persona, ctx, intent=reading.intent, request=turn.message), min(45, remaining))
         except Exception as exc:  # keep the original reply
             print(f"reviewer skipped: {exc!r}", file=sys.stderr)
     turn.reply = _polish(reply, reading, ctx)
@@ -179,11 +186,16 @@ def run(message: str) -> int:
 
 async def _run(message: str) -> int:
     turn = Turn(message, load_settings())
-    reply = await handle(turn)
-    sys.stdout.write(reply + "\n")
-    sys.stdout.flush()
-    await write_side_files(turn)
-    return 0
+    try:
+        reply = await handle(turn)
+        sys.stdout.write(reply + "\n")
+        sys.stdout.flush()
+        await write_side_files(turn)
+        return 0
+    finally:
+        models = turn.box.get("models")
+        if models is not None:
+            await models.client.close()
 
 
 def prompting_metrics(message: str, ctx: TurnContext, settings: Settings, reading: Reading | None) -> dict[str, Any]:
@@ -228,17 +240,19 @@ async def _after(settings: Settings, state: State, message: str, reply: str, ctx
         refused=ctx.refused,
         asked_question=reply.rstrip(" *_`\"')").endswith("?"),
         seconds=round(seconds, 1),
+        revision=ctx.revision,
         **prompting_metrics(message, ctx, settings, reading),
     )
     state.write_json(
         "codemap.json",
         update_codemap(state.read_json("codemap.json", {}), settings.workspace, files_read + ctx.files_changed, ctx.files_changed),
     )
-    if os.environ.get("GROUNDWORK_EDITOR") == "1" and models is not None and reading is not None:
+    remaining = settings.turn_timeout - seconds - 12.0
+    if os.environ.get("GROUNDWORK_EDITOR") == "1" and models is not None and reading is not None and remaining > 1:
         turn = state.turn_number() - 1
         walk, civic = await asyncio.gather(
-            asyncio.wait_for(build_walkthrough(models, reading.persona, message, reply, settings.workspace, ctx.files_read), 60),
-            asyncio.wait_for(civic_note(models, reading.persona, message, reply, files_read, ctx.files_changed, reading.previous_check), 45),
+            asyncio.wait_for(build_walkthrough(models, reading.persona, message, reply, settings.workspace, ctx.files_read), min(60, remaining)),
+            asyncio.wait_for(civic_note(models, reading.persona, message, reply, files_read, ctx.files_changed, reading.previous_check), min(45, remaining)),
             return_exceptions=True,
         )
         if isinstance(walk, dict) and walk:

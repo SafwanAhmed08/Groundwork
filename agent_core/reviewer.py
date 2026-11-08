@@ -89,7 +89,8 @@ def resource_urls(text: str) -> set[str]:
 def unverified_claim(reply: str, ctx: TurnContext) -> bool:
     if not CLAIMS_SUCCESS.search(reply):
         return False
-    return not ctx.tests or not ctx.tests[-1].get("ok")
+    return (not ctx.tests or not ctx.tests[-1].get("ok")
+            or ctx.tests[-1].get("revision", ctx.revision) != ctx.revision)
 
 
 INSTRUCTIONS = """You edit a coding assistant's reply before the user sees it. Return only a complete reply.

@@ -53,12 +53,16 @@ class State:
 
     def history(self) -> list[dict[str, Any]]:
         data = self.read_json("history.json", [])
-        return data if isinstance(data, list) else []
+        return [t for t in data if isinstance(t, dict)] if isinstance(data, list) else []
 
     def save_turn(self, user: str, reply: str, notes: dict[str, Any]) -> None:
+        number = self.turn_number()
         hist = self.history()
         hist.append({"user": user, "reply": reply, "notes": notes, "t": round(time.time(), 3)})
         self.write_json("history.json", hist[-40:])
+        self.write_json("session.json", {"turns": number})
 
     def turn_number(self) -> int:
-        return len(self.history()) + 1
+        session = self.read_json("session.json", {})
+        turns = session.get("turns") if isinstance(session, dict) else None
+        return (turns if isinstance(turns, int) and turns >= 0 else len(self.history())) + 1

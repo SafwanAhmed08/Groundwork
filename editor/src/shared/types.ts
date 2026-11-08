@@ -98,10 +98,11 @@ export type AgentEvent = {
   previous_check: 'correct' | 'partly' | 'wrong' | 'not_answered' | 'none';
   files_read: string[];
   files_changed: string[];
-  tests: { target: string; ok: boolean; passed: number; failed: number; summary: string }[];
+  tests: { target: string; ok: boolean; passed: number; failed: number; summary: string; revision?: number }[];
   refused: string[];
   asked_question: boolean;
   seconds: number;
+  revision?: number;
   // ---- understanding-vs-cost inputs (docs/metrics.md); absent in events logged before them ----
   /** prompting usage per role (persona, fixer, reviewer); never the tutor or Mayor */
   tokens?: Record<string, { in: number; out: number; cost_usd_est?: number }>;

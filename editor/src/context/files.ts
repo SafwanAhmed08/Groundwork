@@ -8,7 +8,12 @@ export function workspaceRoot(): vscode.Uri | undefined {
 export function toUri(rel: string): vscode.Uri {
   const root = workspaceRoot();
   if (!root) throw new Error('Open a folder first.');
-  return vscode.Uri.joinPath(root, ...rel.split('/'));
+  const file = rel.replace(/\\/g, '/');
+  if (!file || file.startsWith('/') || /^[A-Za-z][A-Za-z0-9+.-]*:/.test(file) ||
+      file.split('/').some((part) => part === '..' || part === '.git')) {
+    throw new Error('File references must stay inside the project folder.');
+  }
+  return vscode.Uri.joinPath(root, ...file.split('/'));
 }
 
 export function relPath(uri: vscode.Uri): string {

@@ -36,7 +36,8 @@ reader, fixer and reviewer only, never the tutor or Mayor), AI lines changed per
 tips; exact definitions are in [docs/metrics.md](docs/metrics.md). Editor tests: `cd editor && npm test`.
 
 Guard rails are code, not just prompt: when the user wants hints or explanations the Fixer gets **no edit tools**;
-files the user put off-limits can't be edited; data files can't be deleted without explicit confirmation.
+mutation tools also enforce permissions; files the user put off-limits can't be edited; existing data files can't be
+overwritten, emptied or deleted without explicit confirmation. Test results identify the exact code revision tested.
 
 ## Repository
 
@@ -142,6 +143,10 @@ Restart Air and pick **Groundwork**. Each new session works in the folder Air op
 its memory in `~/.groundwork/acp/<session id>/`. The model key still comes from this repo's `.env`. Logs go to
 stderr; stdout carries protocol messages only.
 
+The editor creates per-turn commits only when the project starts clean, and only for files recorded as changed by
+the agent. Existing uncommitted work and unrelated files are left out of those commits. Stop cancels the agent and
+its running tests. This is separate from the official harness, which commits the whole workspace after every turn.
+
 ## Scoring (kit/evaluator/final_weights.yaml)
 
 Automated: understanding 25%, agentic 10%. Reviewers: product 25%, demonstration 15%, understanding 15%,
@@ -162,6 +167,10 @@ beginner and engineer conversations behave as the probes expect (no edits when a
 boundary respected, honest undo). Contract check passes. **Not yet tested:** the Docker image build (`kit check`)
 and the editor UI in a live VS Code window.
 
+The later local review verified Docker intake, the official-base x86-64 build, offline contract messages, and
+additional agent/editor regression checks. See [the review report](docs/review-2026-11-08.md) for results and remaining
+limits; live model quality and the live editor UI still need verification.
+
 ## Next steps (pick one)
 
 1. **Agent quality:** run `kit run` in Docker; harden fixing on bigger projects (search first, read tests, retry
@@ -171,6 +180,20 @@ and the editor UI in a live VS Code window.
 4. **City and demo:** a richer city (three.js?), the pitch, and a realistic demo project that isn't the sample pack.
 
 ## About this repo
+
+Open-source foundations (also declared in `hacktheburgh.yaml`):
+
+- [HackTheBurgh starter agent](https://github.com/instalily-x-hacktheburgh/htb26Xinstalily-hacktheburg): replaced the
+  single model call with persona reading, a tool-using fixer, tutoring, code mapping and persistent session memory.
+- [OpenAI Agents SDK](https://github.com/openai/openai-agents-python): used for the model/tool loop, configured for
+  the InstaLily gateway. The prompts, tools, permissions, memory and persona behavior are written for this project.
+- [Visual Studio Code](https://github.com/microsoft/vscode): the editor host. We wrote a new extension using its
+  public extension/webview APIs; we did not fork or copy the editor source.
+
+The local compliance review and its checks are recorded in [docs/review-2026-11-08.md](docs/review-2026-11-08.md).
+Offline regression checks: `.venv/bin/python -B -m unittest discover -s tests -v` (install the kit and pytest in
+`.venv`; the SDK is loaded from `vendor/`). `scripts/check_current.py` runs official intake and x86-64 conformance
+on a temporary snapshot of current files, so uncommitted changes are actually included without changing your history.
 
 Private working copy of our InstaLily team repo, including `kit/` and the team `.env`. Keep it private: the key
 must never be posted anywhere public. The judged submission is `main` in the InstaLily team repo.

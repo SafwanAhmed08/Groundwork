@@ -51,7 +51,7 @@ type LooseAnchor = { file: string; start: number; end: number; symbol?: string |
  * and if a symbol is named, the range contains it (otherwise we move the range to where the symbol is).
  */
 export async function validateAnchor(a: LooseAnchor | null | undefined): Promise<Anchor | undefined> {
-  if (!a?.file) return undefined;
+  if (!a?.file || !Number.isFinite(a.start) || !Number.isFinite(a.end)) return undefined;
   const file = a.file.replace(/\\/g, '/').replace(/^\.\//, '');
   const text = await readText(file);
   if (text === undefined) return undefined;

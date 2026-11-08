@@ -6,7 +6,7 @@ Tracing is off: it would try to reach OpenAI's servers, which are blocked (and l
 from __future__ import annotations
 
 from agents import ModelSettings, OpenAIChatCompletionsModel, set_tracing_disabled
-from openai import AsyncOpenAI
+from openai import AsyncOpenAI, Timeout
 
 from .config import Settings
 
@@ -24,7 +24,7 @@ class Models:
             base_url=_base(settings.base_url),
             api_key=settings.api_key or "missing",
             max_retries=2,
-            timeout=180.0,
+            timeout=Timeout(90.0, connect=10.0),
         )
         self.strong_name, self.fast_name = settings.model_strong, settings.model_fast  # for cost estimates
         self.strong = OpenAIChatCompletionsModel(model=settings.model_strong, openai_client=self.client)

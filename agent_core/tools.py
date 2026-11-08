@@ -11,13 +11,18 @@ from __future__ import annotations
 import difflib
 import os
 import re
+import ast
+import shlex
 import subprocess
 import sys
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from agents import RunContextWrapper, function_tool
+
+from .processes import run_command
 
 SKIP_DIRS = {".git", "__pycache__", ".venv", "venv", "node_modules", ".pytest_cache", ".mypy_cache", ".tox", "dist", "build"}
 DATA_SUFFIXES = {".json", ".db", ".sqlite", ".sqlite3", ".csv", ".parquet", ".pkl", ".yaml", ".yml"}
@@ -35,6 +40,9 @@ class TurnContext:
     files_changed: list[str] = field(default_factory=list)
     tests: list[dict[str, Any]] = field(default_factory=list)
     refused: list[str] = field(default_factory=list)
+    intent: str = "other"
+    deadline: float = float("inf")
+    revision: int = 0
     # AI-written lines per file this turn ({"added": n, "removed": n}), counted by the edit tools below.
     lines_changed: dict[str, dict[str, int]] = field(default_factory=dict)
     # Prompting usage for the calls that answer the user (persona reader, fixer, reviewer): (role, model, in, out).
@@ -44,6 +52,7 @@ class TurnContext:
         self.files_read.setdefault(rel, []).append((start, end))
 
     def note_change(self, rel: str, before: str = "", after: str = "") -> None:
+        self.revision += 1
         if rel not in self.files_changed:
             self.files_changed.append(rel)
         added, removed = count_line_changes(before, after)
@@ -93,17 +102,23 @@ def _resolve(ctx: TurnContext, path: str) -> tuple[Path, str]:
         rel = full.relative_to(ctx.workspace)
     except ValueError as exc:
         raise ValueError(f"{path} is outside the project folder") from exc
-    if rel.parts and rel.parts[0] == ".git":
+    if ".git" in rel.parts:
         raise ValueError("the .git folder is off-limits")
     return full, rel.as_posix() or "."
 
 
 def _protected(ctx: TurnContext, rel: str) -> str | None:
     for item in ctx.protected:
-        item = item.strip().strip("/")
+        item = item.strip().strip("\"'`").replace("\\", "/").removeprefix("./").rstrip("/")
+        if Path(item).is_absolute():
+            try:
+                item = Path(item).resolve().relative_to(ctx.workspace).as_posix()
+            except ValueError:
+                continue
         if not item:
             continue
-        if rel == item or rel.startswith(item.rstrip("/") + "/") or Path(rel).stem == Path(item).stem:
+        if (rel == item or rel.startswith(item + "/") or rel.endswith("/" + item)
+                or ("/" not in item and (item in Path(rel).parts or Path(rel).stem == Path(item).stem))):
             return item
     return None
 
@@ -117,7 +132,8 @@ def _iter_files(root: Path):
 
 def _git(ctx: TurnContext, *args: str, timeout: int = 30) -> str:
     try:
-        out = subprocess.run(["git", *args], cwd=ctx.workspace, capture_output=True, text=True, timeout=timeout)
+        out = subprocess.run(["git", "-c", "core.fsmonitor=false", *args], cwd=ctx.workspace,
+                             capture_output=True, text=True, timeout=timeout)
         return (out.stdout + out.stderr).strip()
     except (OSError, subprocess.TimeoutExpired) as exc:
         return f"git failed: {exc}"
@@ -194,10 +210,11 @@ def search_code(ctx: Ctx, pattern: str, path: str = ".", regex: bool = False) ->
     hits: list[str] = []
     for f in files:
         try:
+            _resolve(ctx.context, str(f))
             if f.stat().st_size > 1_000_000:
                 continue
             text = f.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
+        except (ValueError, OSError, UnicodeDecodeError):
             continue
         for n, line in enumerate(text.splitlines(), 1):
             if rx.search(line):
@@ -208,30 +225,37 @@ def search_code(ctx: Ctx, pattern: str, path: str = ".", regex: bool = False) ->
 
 
 @function_tool(strict_mode=False)
-def run_tests(ctx: Ctx, target: str = "") -> str:
+async def run_tests(ctx: Ctx, target: str = "") -> str:
     """Run the project's tests with pytest and return the result.
 
     Args:
         target: Optional test file, folder or node id (e.g. tests/test_cart.py::test_total). Empty runs everything.
     """
     cmd = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--no-header", "-rf"]
-    if target.strip():
-        cmd += target.split()
+    try:
+        targets = shlex.split(target)
+        for item in targets:
+            if item.startswith("-"):
+                raise ValueError("pass test paths or node IDs only, not pytest options")
+            _resolve(ctx.context, item.split("::", 1)[0])
+        cmd += targets
+    except ValueError as exc:
+        return f"Invalid test target: {exc}"
     env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env.pop("MODEL_API_KEY", None)
+    tested_revision = ctx.context.revision
     try:
-        out = subprocess.run(cmd, cwd=ctx.context.workspace, capture_output=True, text=True, timeout=240, env=env)
-        text = (out.stdout + out.stderr).strip()
-        code = out.returncode
-    except subprocess.TimeoutExpired:
-        text, code = "Tests took longer than 4 minutes and were stopped.", -1
+        code, text = await run_command(cmd, cwd=ctx.context.workspace, env=env,
+                                       timeout=min(240, ctx.context.deadline - time.monotonic()))
     except OSError as exc:
         text, code = f"Could not run pytest: {exc}", -1
     summary = text.splitlines()[-1] if text else ""
     passed = sum(int(n) for n in re.findall(r"(\d+) passed", summary))
     failed = sum(int(n) for n in re.findall(r"(\d+) (?:failed|error)", summary))
-    ctx.context.tests.append({"target": target or "all", "ok": code == 0, "passed": passed, "failed": failed, "summary": summary})
-    return _clip(text or f"pytest exited with code {code}")
+    ctx.context.tests.append({"target": target or "all", "ok": code == 0, "passed": passed, "failed": failed,
+                              "summary": summary, "exit_code": code, "revision": tested_revision})
+    return f"pytest exit code: {code}\n" + _clip(text or "(no output)")
 
 
 @function_tool(strict_mode=False)
@@ -241,8 +265,10 @@ def git_diff(ctx: Ctx, ref: str = "") -> str:
     Args:
         ref: Optional commit to compare against, e.g. HEAD~1. Empty shows changes not yet committed.
     """
+    if ref.startswith("-"):
+        return "Invalid revision: supply a commit or reference, not a git option."
     status = _git(ctx.context, "status", "--short")
-    diff = _git(ctx.context, "diff", ref) if ref else _git(ctx.context, "diff")
+    diff = _git(ctx.context, "diff", "--no-ext-diff", "--no-textconv", *([ref] if ref else []), "--")
     return _clip(f"status:\n{status or '(clean)'}\n\ndiff:\n{diff or '(no changes)'}")
 
 
@@ -264,11 +290,13 @@ def git_show_file(ctx: Ctx, ref: str, path: str) -> str:
         ref: Commit, e.g. HEAD~1.
         path: File path relative to the project root.
     """
+    if ref.startswith("-"):
+        return "Invalid revision: supply a commit or reference, not a git option."
     try:
         _, rel = _resolve(ctx.context, path)
     except ValueError as exc:
         return str(exc)
-    return _clip(_git(ctx.context, "show", f"{ref}:{rel}"))
+    return _clip(_git(ctx.context, "show", "--no-ext-diff", "--no-textconv", f"{ref}:{rel}"))
 
 
 # ---------------------------------------------------------------- editing tools
@@ -276,7 +304,13 @@ def git_show_file(ctx: Ctx, ref: str, path: str) -> str:
 
 def _check_editable(ctx: TurnContext, rel: str) -> str | None:
     if not ctx.allow_edits:
+        ctx.refused.append(rel)
         return "Not allowed: this turn is read-only."
+    is_test = "tests" in Path(rel).parts or Path(rel).name.startswith("test_") or Path(rel).name == "conftest.py"
+    if ctx.intent == "add_test" and not is_test:
+        return "Not allowed: this request is to add tests only. Leave production code unchanged."
+    if is_test and ctx.intent == "fix":
+        return "Not allowed: leave existing tests unchanged when fixing production code."
     hit = _protected(ctx, rel)
     if hit:
         ctx.refused.append(rel)
@@ -345,13 +379,25 @@ def edit_file(ctx: Ctx, path: str, old_text: str, new_text: str) -> str:
         return f"Cannot edit {path}: {exc}"
     if (msg := _check_editable(ctx.context, rel)):
         return msg
+    if full.suffix.lower() in DATA_SUFFIXES and not ctx.context.destructive_confirmed:
+        return f"{rel} holds data. Ask for confirmation before replacing or removing its contents."
+    if not old_text:
+        return "old_text must not be empty. Use write_file for a new file."
     count = text.count(old_text)
     if count == 0:
         return "old_text was not found. Read the file again and copy the text exactly (no line numbers)."
     if count > 1:
         return f"old_text appears {count} times. Include more surrounding lines so it is unique."
-    full.write_text(text.replace(old_text, new_text, 1), encoding="utf-8")
-    ctx.context.note_change(rel, old_text, new_text)
+    updated = text.replace(old_text, new_text, 1)
+    if updated == text:
+        return f"No change to {rel}."
+    if full.suffix == ".py":
+        try:
+            ast.parse(updated, filename=rel)
+        except (SyntaxError, ValueError) as exc:
+            return f"Not edited: the replacement is not valid Python: {exc}"
+    full.write_text(updated, encoding="utf-8")
+    ctx.context.note_change(rel, text, updated)
     start = text[: text.index(old_text)].count("\n") + 1
     ctx.context.note_read(rel, start, start + new_text.count("\n"))
     return f"Edited {rel} around line {start}."
@@ -377,6 +423,13 @@ def write_file(ctx: Ctx, path: str, content: str) -> str:
         old = full.read_text(encoding="utf-8", errors="replace") if full.is_file() else ""
     except OSError:
         old = ""
+    if content == old and full.is_file():
+        return f"No change to {rel}."
+    if full.suffix == ".py":
+        try:
+            ast.parse(content, filename=rel)
+        except (SyntaxError, ValueError) as exc:
+            return f"Not written: the content is not valid Python: {exc}"
     full.parent.mkdir(parents=True, exist_ok=True)
     full.write_text(content, encoding="utf-8")
     ctx.context.note_change(rel, old, content)

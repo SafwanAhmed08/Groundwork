@@ -136,7 +136,8 @@ export function computeCity(
     }
 
     // What the agent did this exchange.
-    const tested = e.tests.length > 0 && e.tests[e.tests.length - 1].ok;
+    const lastTest = e.tests[e.tests.length - 1];
+    const tested = !!lastTest?.ok && (e.revision === undefined || lastTest.revision === e.revision);
     if (e.edited && e.files_changed.some(isCode)) {
       award(e.turn, tested ? POINTS.fixedTested : POINTS.fixedUntested, tested ? 'Fixed, and the tests pass' : 'Changed code (not tested)');
       size ??= tested ? 'full' : 'small';
