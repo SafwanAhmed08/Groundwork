@@ -125,6 +125,8 @@ function plan(): { blocks: Block[]; placed: Placed[] } {
   return { blocks, placed };
 }
 
+const MIN_SPAN = 15; // tiles across the smallest view
+const MAX_TILE = 96; // widest a tile may be drawn, in px
 const isCompact = () => canvas.clientWidth < 900;
 document.getElementById('newsToggle')!.addEventListener('click', (e) => {
   const open = hud.classList.toggle('open');
@@ -145,8 +147,9 @@ function layout(blocks: Block[]) {
   const left = compact ? 0 : 300;
   const top = bar + (compact ? hud.offsetHeight + 12 : 0);
   const aw = w - left, ah = h - top;
-  const span = (ni + nj) / 2 + 1;
-  const tw = Math.min(aw / span, ah / (span / 2 + 2.2), 150);
+  // A small town still gets room to grow: the view only zooms out once the town outgrows ~2x2 blocks.
+  const span = Math.max((ni + nj) / 2 + 1, MIN_SPAN);
+  const tw = Math.min(aw / span, ah / (span / 2 + 2.2), MAX_TILE);
   const th = tw / 2;
   return { w, h, tw, th, minI, minJ, ni, nj, ox: left + aw / 2 - ((ni - nj) * tw) / 4, oy: top + (ah - (span * th + 2.2 * tw)) / 2 + 2.2 * tw };
 }
@@ -548,6 +551,7 @@ const COUNTRY = 4; // tiles of countryside around the town, before the coast (va
 type Cell = { kind: 'town' | 'road' | 'country' | 'sand' | 'water' | 'bridge'; ri: boolean; rj: boolean; shallow?: boolean };
 
 function makeWorld(L: L) {
+  const fresh = buildings.length === 0;
   const ci = nearestLine((L.minI + L.minI + L.ni - 1) / 2), cj = nearestLine((L.minJ + L.minJ + L.nj - 1) / 2);
   const inI = (i: number) => i >= L.minI && i < L.minI + L.ni;
   const inJ = (j: number) => j >= L.minJ && j < L.minJ + L.nj;
@@ -555,7 +559,7 @@ function makeWorld(L: L) {
   const coast = (i: number, j: number) => COUNTRY + Math.round(vnoise(i, j, 21) * 4 - 1);
   function cell(i: number, j: number): Cell {
     const d = dist(i, j);
-    const lineI = mod(i, P) === P - 1, lineJ = mod(j, P) === P - 1;
+    const lineI = !fresh && mod(i, P) === P - 1, lineJ = !fresh && mod(j, P) === P - 1; // no roads in an empty town
     if (d === 0) return { kind: 'town', ri: lineI, rj: lineJ };
     // outside the town, roads only continue straight out of it
     const ri = lineI && inI(i), rj = lineJ && inJ(j);
@@ -573,25 +577,6 @@ function makeWorld(L: L) {
 function nearestLine(x: number): number {
   const base = Math.floor((x - (P - 1)) / P) * P + (P - 1);
   return Math.abs(base - x) <= Math.abs(base + P - x) ? base : base + P;
-}
-
-/** A small countryside house (or, now and then, a little apartment block). Not clickable: scenery. */
-function drawHouse(x: number, y: number, tw: number, seed: number) {
-  const ROOFS = [8, 18, 205, 30];
-  const roof = ROOFS[Math.floor(seed * 4)];
-  const a = tw * 0.2, b = tw * 0.1;
-  if (seed > 0.85) {
-    const H = tw * 0.34;
-    box(x, y, a * 1.1, b * 1.1, H, 35, 18, 74);
-    windows(x, y, a * 1.1, b * 1.1, H, 0.5, tw * 0.8);
-    box(x, y - H, a * 1.15, b * 1.15, tw * 0.03, 30, 8, 55);
-    return;
-  }
-  const H = tw * 0.14;
-  box(x, y, a, b, H, 40, 30, 84);
-  pyramid(x, y - H, a * 1.1, b * 1.1, tw * 0.12, roof, roof === 30 ? 6 : 50, 44);
-  ctx.fillStyle = 'rgba(60,40,25,.85)';
-  ctx.fillRect(x - a * 0.55, y + b * 0.1 - H * 0.6, a * 0.18, H * 0.55);
 }
 
 /** Draws the static landscape (everything outside the town, plus all roads) for the visible area. */
@@ -667,9 +652,8 @@ function paintWorld(L: L, view: { i0: number; i1: number; j0: number; j1: number
         continue;
       }
       poly(full, hsl(98, 36, 42 + hash(i, j) * 7));
-      if (nearRoad && hash(i, j, 5) < 0.6) {
-        scenery.push({ depth: i + j, draw: () => drawHouse(x, y, L.tw, hash(i, j, 6)) });
-      } else if (vnoise(i, j, 41, 4) > 0.55) {
+      // Only trees, fields and water out here: every house in the town is one you built.
+      if (vnoise(i, j, 41, 4) > 0.55) {
         for (let k = 0; k < 3; k++) {
           const [tx, ty] = at(x, y, hash(i, j, 50 + k) * 0.8 - 0.4, hash(i, j, 60 + k) * 0.8 - 0.4);
           scenery.push({ depth: i + j + k * 0.01, draw: () => tree(tx, ty, L.tw * (0.5 + hash(i, j, 70 + k) * 0.3)) });
@@ -773,7 +757,7 @@ function draw() {
   const sprites: { depth: number; draw: () => void }[] = [];
 
   // 1. the landscape and all roads: painted once into a cached layer, redrawn only when the town or view changes
-  const key = [canvas.width, canvas.height, dpr, L.tw.toFixed(3), L.ox.toFixed(1), L.oy.toFixed(1), L.minI, L.minJ, L.ni, L.nj, tier].join('|');
+  const key = [canvas.width, canvas.height, dpr, L.tw.toFixed(3), L.ox.toFixed(1), L.oy.toFixed(1), L.minI, L.minJ, L.ni, L.nj, tier, buildings.length ? 1 : 0].join('|');
   if (key !== groundKey) {
     groundCanvas.width = canvas.width;
     groundCanvas.height = canvas.height;
@@ -806,7 +790,7 @@ function draw() {
   // town lots and verges (live, so for-sale signs come and go with the buildings)
   for (let i = L.minI; i < L.minI + L.ni; i++)
     for (let j = L.minJ; j < L.minJ + L.nj; j++) {
-      if (mod(i, P) === P - 1 || mod(j, P) === P - 1) continue; // roads are in the cached layer
+      if (buildings.length && (mod(i, P) === P - 1 || mod(j, P) === P - 1)) continue; // roads are in the cached layer
       const { x, y } = pos(i, j);
       const full = rect(x, y, -0.5, 0.5, -0.5, 0.5);
       const blk = blockAt(i, j);

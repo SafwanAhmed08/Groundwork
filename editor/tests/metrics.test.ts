@@ -188,3 +188,26 @@ test('HUD definitions match docs/metrics.md word for word', () => {
   const doc = readFileSync(join(process.cwd(), '..', 'docs', 'metrics.md'), 'utf8'); // npm test runs in editor/
   for (const [key, d] of Object.entries(DEFINITIONS)) assert.ok(doc.includes(`"${d.text}"`), `${key} definition is not in docs/metrics.md`);
 });
+
+test('city modes: strict doubles right answers, scores nothing for wrong ones, lenient is generous', () => {
+  const asked = ev(1, { intent: 'explain', files_read: ['shop/a.py'], asked_question: true });
+  const pts = (mode: 'lenient' | 'strict', check: AgentEvent['previous_check']) =>
+    computeCity([asked, ev(2, { previous_check: check })], mode).points;
+  assert.equal(pts('strict', 'correct') - pts('lenient', 'correct'), 40);
+  assert.ok(pts('strict', 'wrong') < pts('lenient', 'wrong'));
+});
+
+test('city modes: only strict burns, only for changes to code, and the mode is the one set when the message was sent', () => {
+  const changed = ev(1, { ...edit('shop/a.py', 3, 1), asked_question: true });
+  const readOnly = ev(1, { intent: 'explain', files_read: ['shop/a.py'], asked_question: true });
+  const movedOn = ev(2, { previous_check: 'not_answered' });
+  const fire = (evs: AgentEvent[], mode: 'lenient' | 'strict', editorEvents: any[] = []) =>
+    computeCity(evs, mode, editorEvents).buildings.some((b) => b.onFire);
+  assert.equal(fire([changed, movedOn], 'strict'), true, 'strict: moving on from a code change burns it');
+  assert.equal(fire([readOnly, movedOn], 'strict'), false, 'a plain question never burns');
+  assert.equal(fire([changed, movedOn], 'lenient'), false, 'lenient never burns');
+  const sentLenient = [{ turn: 2, files: [], debug_sessions: 0, debug_seconds: 0, selections: [], mode: 'lenient' }];
+  assert.equal(fire([changed, movedOn], 'strict', sentLenient), false, 'switching to strict later does not re-score the past');
+  const skippedStrict = [{ turn: 2, files: [], debug_sessions: 0, debug_seconds: 0, selections: [], skipped_question: true, mode: 'strict' }];
+  assert.equal(fire([changed], 'lenient', skippedStrict), true, 'a skip in strict mode counts even if you switch back');
+});

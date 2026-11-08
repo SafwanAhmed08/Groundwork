@@ -51,7 +51,7 @@ Name and headline:
 - Report only what actually happened in this exchange. Never invent actions (nothing was deleted, cleared or fixed
   unless the files-changed list says so).
 - If the user guessed wrong, the headline is about what they learned, e.g. "Turns out the database was innocent".
-- Use real function and file names, written exactly (shop/orders.py, place_order). Make it personal to this person
+- Use real function and file names, written exactly as they appear in the code (for example api/users.py, load_user). Make it personal to this person
   and their code, not generic.
 - Warm and a little playful, never sarcastic. Plain words, no emoji, no em dashes."""
 

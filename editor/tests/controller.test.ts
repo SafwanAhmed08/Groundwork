@@ -101,7 +101,7 @@ test('full Guide → controller flow: preserve parent, branch, finish child, ret
   const parent = structuredClone(f.state().session);
   ui.el('main').scrollTop = 123;
   ui.type('input', 'A new lesson about this step');
-  ui.click('send'); await ui.flush();
+  ui.click('side'); await ui.flush();
   const childId = f.state().session.id;
   assert.notEqual(childId, parent.id);
   assert.equal(ui.el('parent-return').hidden, false);
@@ -136,7 +136,7 @@ test('children share files but get separate history, inherited restrictions, and
   const parent = structuredClone(f.state().session);
   const historyFile = path.join(sideDir(f.calls[0].env.STATE_DIR!, parent.id), 'history.json');
   const history = fs.readFileSync(historyFile, 'utf8');
-  await f.controller.send('A follow-up');
+  await f.controller.send('A follow-up', undefined, true);
   const childId = f.state().session.id;
   assert.equal(f.calls[0].env.WORKSPACE, f.calls[1].env.WORKSPACE);
   assert.equal(f.calls[1].historyExisted, false);
@@ -177,13 +177,13 @@ test('a parent remains branchable when offered, closed or complete; completion s
   const f = await fixture(t);
   await f.controller.send('Explain the feature');
   const parentId = f.state().session.id;
-  await f.controller.send('A question before starting');
+  await f.controller.send('A question before starting', undefined, true);
   assert.notEqual(f.state().session.id, parentId);
   await f.controller.handle({ type: 'returnToParent' });
   await f.controller.startLesson(2);
   await f.controller.finishLesson();
   const parent = structuredClone(f.state().session);
-  await f.controller.send('A question after completion');
+  await f.controller.send('A question after completion', undefined, true);
   assert.notEqual(f.state().session.id, parentId);
   await f.controller.handle({ type: 'returnToParent' });
   assert.deepEqual(f.state().session, parent);
@@ -193,7 +193,7 @@ test('a parent remains branchable when offered, closed or complete; completion s
 test('return preserves shared edits and pauses stale parent highlights/quiz until a requested refresh', async (t) => {
   const f = await activeParent(t);
   const parentId = f.state().session.id;
-  await f.controller.send('CHANGE_SHARED_CODE');
+  await f.controller.send('CHANGE_SHARED_CODE', undefined, true);
   const spots = f.spots.length;
   await f.controller.handle({ type: 'returnToParent' });
   assert.equal(f.state().session.id, parentId);
@@ -211,7 +211,7 @@ test('return preserves shared edits and pauses stale parent highlights/quiz unti
 
 test('unsaved editor changes also invalidate a returning lesson', async (t) => {
   const f = await activeParent(t);
-  await f.controller.send('A follow-up');
+  await f.controller.send('A follow-up', undefined, true);
   workspace.textDocuments = [{ uri: Uri.file(path.join(f.project, 'feature.py')), getText: () => 'unsaved change' }];
   await f.controller.handle({ type: 'returnToParent' });
   assert.deepEqual(f.state().session.staleLessonFiles, ['feature.py']);
@@ -220,7 +220,7 @@ test('unsaved editor changes also invalidate a returning lesson', async (t) => {
 test('busy child blocks navigation and new sessions, and existing Stop still works', async (t) => {
   const f = await activeParent(t);
   f.pause();
-  const running = f.controller.send('A follow-up');
+  const running = f.controller.send('A follow-up', undefined, true);
   const deadline = Date.now() + 3000;
   while (f.calls.length < 2 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 5));
   assert.equal(f.calls.length, 2, 'the child run must start');
@@ -243,7 +243,7 @@ test('a failed child keeps a working return path and the parent intact', async (
   const f = await activeParent(t);
   const parent = structuredClone(f.state().session);
   f.fail();
-  await f.controller.handle({ type: 'send', text: 'A failing follow-up' });
+  await f.controller.handle({ type: 'send', text: 'A failing follow-up', branch: true });
   assert.equal(f.state().session.busy, false);
   assert.match(f.state().session.error, /Test process failure/);
   assert.equal(f.guide.el('parent-return').hidden, false);
@@ -253,7 +253,7 @@ test('a failed child keeps a working return path and the parent intact', async (
 
 test('independent new sessions reset the tree while carrying the profile', async (t) => {
   const f = await activeParent(t);
-  await f.controller.send('A follow-up');
+  await f.controller.send('A follow-up', undefined, true);
   await f.controller.handle({ type: 'newSession' });
   assert.deepEqual(f.state().navigation.children, []);
   assert.equal(f.state().navigation.parent, undefined);
@@ -270,7 +270,7 @@ test('quiz and new-question drafts survive parent/child switching independently'
   await f.controller.finishLesson();
   ui.type('quiz-answer', 'Parent quiz draft');
   ui.type('input', 'New child lesson');
-  ui.enter('input'); await ui.flush();
+  ui.click('side'); await ui.flush();
   const childId = f.state().session.id;
   assert.equal(ui.el('quiz-answer').value, '');
   await f.controller.startLesson(2);
@@ -283,4 +283,43 @@ test('quiz and new-question drafts survive parent/child switching independently'
   await f.controller.handle({ type: 'openChild', id: childId });
   assert.equal(ui.el('quiz-answer').value, 'Child quiz draft');
   assert.equal(ui.el('input').value, 'Child new-question draft');
+});
+
+test('Send keeps one chat going, even with a lesson open; only "Side lesson" branches', async (t) => {
+  const f = await activeParent(t);
+  const main = f.state().session.id;
+  const ui = f.guide;
+  assert.equal(ui.el('side').hidden, false, 'the side-lesson button is offered once there is something to branch from');
+  ui.type('input', 'A plain next question');
+  ui.enter('input'); await ui.flush();
+  assert.equal(f.state().session.id, main, 'Enter / Send continue the same chat');
+  assert.equal(f.state().session.turns, 2);
+  assert.deepEqual(f.state().navigation.children, []);
+  ui.type('input', 'Explore this on the side');
+  ui.click('side'); await ui.flush();
+  assert.notEqual(f.state().session.id, main);
+  assert.equal(ui.el('side').hidden, true, 'no side lessons of side lessons');
+  assert.equal(ui.el('parent-return-button').textContent === '' || /main chat/.test(ui.el('app').innerHTML), true);
+});
+
+test('what you explored in a side lesson reaches the next main-chat message once, never a quiz answer', async (t) => {
+  const f = await activeParent(t);
+  await f.controller.send('What does step two do?', undefined, true);
+  await f.controller.handle({ type: 'returnToParent' });
+  await f.controller.handle({ type: 'send', text: 'Back to the main thing' });
+  const told = f.calls.at(-1)!.message;
+  assert.match(told, /side lesson/);
+  assert.match(told, /What does step two do\?/);
+  assert.match(told, /Back to the main thing$/);
+  await f.controller.handle({ type: 'send', text: 'And one more' });
+  assert.equal(f.calls.at(-1)!.message, 'And one more', 'notes are passed on once');
+});
+
+test('a side lesson shows the main chat\'s town, and its own turns never earn main-chat rewards', async (t) => {
+  const f = await activeParent(t);
+  const town = structuredClone(f.state().session.city);
+  const points = f.state().session.points;
+  await f.controller.send('A side question', undefined, true);
+  assert.deepEqual(f.state().session.city, town);
+  assert.equal(f.state().session.points, points);
 });

@@ -5,17 +5,44 @@ type ReadText = (file: string) => Promise<string | undefined>;
 const digest = (text: string | undefined) => text === undefined ? undefined : createHash('sha256').update(text).digest('hex');
 const title = (s: Session) => (s.messages.find((m) => m.role === 'user')?.text ?? 'Original lesson').slice(0, 80);
 
-/** One parent and its children. Only project files are shared; session state never is. */
+/**
+ * The main chat and its side lessons. A side lesson only starts when the user asks for one explicitly; the main
+ * chat just keeps going otherwise. Only project files are shared; session state never is. What the user explored in
+ * a side lesson is passed to the main chat's next message as background (sideNotes), so the agent knows.
+ */
 export class LessonSessions {
   current: Session;
   private children = new Map<string, Session>();
   private snapshots = new Map<string, Map<string, string | undefined>>();
+  /** per side lesson: how many of its turns the main chat has already been told about */
+  private shared = new Map<string, number>();
 
   constructor(private root: Session) { this.current = root; }
 
+  /** The main chat (the town and the points belong to it). */
+  get main(): Session { return this.root; }
+  get isMain(): boolean { return this.current === this.root; }
+
   get canBranch(): boolean {
-    // Preserve offered, paused and completed lessons too, not just active highlights.
-    return this.current === this.root && !!this.root.walkthrough?.steps.length;
+    // From the main chat only (no side lessons of side lessons), once there is something to branch from.
+    return this.current === this.root && this.root.messages.length > 0;
+  }
+
+  /** What the user explored in side lessons since the main chat last heard, as background for its next message. */
+  sideNotes(): string {
+    const lines: string[] = [];
+    for (const c of this.children.values()) {
+      const from = this.shared.get(c.id) ?? 0;
+      for (const m of c.messages) {
+        if (m.role !== 'user' || m.turn <= from) continue;
+        const reply = c.messages.find((r) => r.role === 'agent' && r.turn === m.turn && !r.pending)?.text ?? '';
+        const learned = (c.turnInfo[m.turn]?.summary ?? reply).replace(/\s+/g, ' ').trim().slice(0, 240);
+        lines.push(`- asked "${m.text.replace(/\s+/g, ' ').trim().slice(0, 160)}"${learned ? `; learned: ${learned}` : ''}`);
+      }
+      this.shared.set(c.id, c.turns);
+    }
+    if (!lines.length) return '';
+    return `Background, not a new request: in a side lesson the user explored the following. Keep it in mind and don't repeat it.\n${lines.slice(-6).join('\n')}`;
   }
 
   branch(child: Session): void {

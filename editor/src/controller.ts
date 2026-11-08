@@ -23,7 +23,7 @@ import { computeCity } from './game/city';
 import { computeMetrics } from './game/metrics';
 import { sessionNotes } from './game/notes';
 import { validateAnchor } from './context/snippets';
-import { readText, toUri, workspaceRoot } from './context/files';
+import { readText, relPath, toUri, workspaceRoot } from './context/files';
 import { LessonSessions } from './lessonSessions';
 import { quizReady } from './shared/lessonProgress';
 import { EditFollower, RevisionProvider } from './editor/follow';
@@ -62,6 +62,8 @@ function replyQuestion(text: string): string {
 export class Controller {
   private sessions: LessonSessions;
   private transitioning = false;
+  /** a flow to light up as soon as the turn is over (set in afterTurn, used at the end of sendTurn) */
+  private pendingTrail?: { turn: number; animate: boolean };
   private get session(): Session { return this.sessions.current; }
   private run?: AgentRun;
   private pushTimer?: ReturnType<typeof setTimeout>;
@@ -138,7 +140,7 @@ export class Controller {
           this.pushState();
           return;
         case 'send':
-          return await this.send(m.text, m.selection);
+          return await this.send(m.text, m.selection, m.branch === true, true);
         case 'returnToParent':
           return await this.switchLesson();
         case 'openChild':
@@ -172,6 +174,10 @@ export class Controller {
           return await this.startLesson(m.index ?? 0);
         case 'exitLesson':
           return this.exitLesson();
+        case 'showTrail':
+          return await this.lightTrail(m.turn, m.index, true);
+        case 'hideTrail':
+          return this.hideTrail();
         case 'finishLesson':
           return await this.finishLesson();
         case 'openStep':
@@ -188,8 +194,13 @@ export class Controller {
           }
           return;
         case 'setMode':
+          // One mode for the main chat and any side lesson. It applies from the next message on.
+          this.sessions.main.mode = m.mode;
           this.session.mode = m.mode;
           this.recomputeGame(false);
+          this.buddy('point', m.mode === 'strict'
+            ? 'Strict: right answers score double, wrong ones score nothing, and skipping a check on code I changed sets it on fire.'
+            : 'Lenient: learn at your pace. Questions are optional and skipping costs nothing.');
           this.pushState();
           return;
         case 'openCity':
@@ -204,6 +215,7 @@ export class Controller {
           if (this.session.busy || this.transitioning) return;
           this.fx.clear();
           void vscode.commands.executeCommand('setContext', 'groundwork.lessonActive', false);
+          this.setTrailContext(false);
           const oldDir = this.sideDir();
           this.fx.clearEdits();
           this.sessions = new LessonSessions(freshSession(this.session.mode));
@@ -223,17 +235,21 @@ export class Controller {
     }
   }
 
-  async send(text: string, selection?: Anchor, fork = true): Promise<void> {
+  /**
+   * One message. The chat just continues; `fork` opens a side lesson and is only set when the user asks for one.
+   * `withSideNotes` tells the main chat what the user explored in side lessons (not for quiz answers, so grading stays clean).
+   */
+  async send(text: string, selection?: Anchor, fork = false, withSideNotes = false): Promise<void> {
     if (!text.trim() || this.session.busy || this.transitioning) return;
     this.transitioning = true;
     try {
-      await this.sendTurn(text, selection, fork);
+      await this.sendTurn(text, selection, fork, withSideNotes);
     } finally {
       this.transitioning = false;
     }
   }
 
-  private async sendTurn(text: string, selection: Anchor | undefined, fork: boolean): Promise<void> {
+  private async sendTurn(text: string, selection: Anchor | undefined, fork: boolean, withSideNotes = false): Promise<void> {
     let s = this.session;
     const ask = text.trim();
     if (!ask || s.busy) return;
@@ -253,15 +269,24 @@ export class Controller {
     if (fork && this.sessions.canBranch) {
       parentContext = this.sessions.context();
       const oldDir = this.sideDir();
+      delete s.litTrail; // its highlights are cleared below; don't leave the main chat thinking they're lit
       this.sessions.branch(freshSession(s.mode));
       s = this.session;
       carryProfile(oldDir, this.sideDir());
       s.profile = readProfile(this.sideDir());
+      this.recomputeGame(false); // the side lesson shows the main chat's town
       this.fx.clear();
       this.fx.clearEdits();
       void vscode.commands.executeCommand('setContext', 'groundwork.lessonActive', false);
+      this.setTrailContext(false);
     }
 
+    // A new message ends any lit flow, so old highlights never linger over new code.
+    if (s.litTrail) {
+      delete s.litTrail;
+      this.setTrailContext(false);
+      this.fx.clear();
+    }
     // Only the current session's lesson is replaced. A branched parent is left intact.
     if (s.lesson === 'active' || s.lesson === 'offered') {
       s.lesson = 'closed';
@@ -281,7 +306,10 @@ export class Controller {
     this.pushState();
 
     const selected = selection ? `${ask}\n\n(I have ${selection.file} lines ${selection.start}-${selection.end} selected in the editor.)` : ask;
-    const message = parentContext ? `${parentContext}\n\nUser's follow-up:\n${selected}` : selected;
+    const notes = !parentContext && withSideNotes && this.sessions.isMain ? this.sessions.sideNotes() : '';
+    const message = parentContext
+      ? `${parentContext}\n\nUser's follow-up:\n${selected}`
+      : notes ? `${notes}\n\nUser's message:\n${selected}` : selected;
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       WORKSPACE: ws.fsPath,
@@ -292,7 +320,7 @@ export class Controller {
       TURN_TIMEOUT_SEC: '600',
     };
     // Tell the agent what the user did in the editor since their last message.
-    writeActivity(this.sideDir(), this.tracker.takeSnapshot(turn));
+    writeActivity(this.sideDir(), { ...this.tracker.takeSnapshot(turn), mode: s.mode });
     this.tracker.paused = true;
     const before = await headSha(ws.fsPath);
     this.fx.clearEdits();
@@ -323,6 +351,9 @@ export class Controller {
     s.busy = false;
     s.status = undefined;
     this.pushState();
+    const lit = this.pendingTrail;
+    this.pendingTrail = undefined;
+    if (lit && s === this.session) await this.lightTrail(lit.turn, undefined, lit.animate);
   }
 
   /** Read the side files the agent wrote and update everything that depends on them. */
@@ -336,13 +367,15 @@ export class Controller {
     const event = readEvents(dir).find((e) => e.turn === turn);
     if (event) {
       const last = event.tests[event.tests.length - 1];
-      s.turnInfo[turn] = { ...s.turnInfo[turn], files_read: event.files_read, files_changed: event.files_changed, tests: last?.summary, tests_ok: last?.ok };
+      s.turnInfo[turn] = { ...s.turnInfo[turn], files_read: event.files_read, files_changed: event.files_changed, tests: last?.summary, tests_ok: last?.ok, persona: event.persona, intent: event.intent, refused: event.refused };
       const grade = event.previous_check;
       const userMsg = s.messages.find((m) => m.role === 'user' && m.turn === turn);
       if (userMsg && (grade === 'correct' || grade === 'partly' || grade === 'wrong')) userMsg.grade = grade;
     }
+    // Only the main chat builds the town; a side lesson is a practice space.
+    const inMain = this.sessions.isMain;
     const rewards = this.recomputeGame(true, turn);
-    const news = s.feed.find((f) => f.turn === turn && f.news);
+    const news = inMain ? s.feed.find((f) => f.turn === turn && f.news) : undefined;
 
     const walk = readWalkthrough(dir);
     const fresh = walk && walk.turn === turn ? walk : undefined;
@@ -356,13 +389,22 @@ export class Controller {
       // Offer a lesson only when there is one; nothing moves in the editor until the user starts it.
       s.lesson = fresh.steps.length ? 'offered' : undefined;
     }
+    // The person asked to see a flow / how things connect / where something is: light it up now, no lesson needed.
+    if (fresh?.show && fresh.show !== 'none' && fresh.trail?.length) {
+      s.trails = { ...s.trails, [turn]: { kind: fresh.show, items: fresh.trail } };
+      if (vscode.workspace.getConfiguration('groundwork').get<boolean>('autoHighlight', true)) {
+        // Engineers get it instantly and quietly; everyone else gets the highlight walked through the code.
+        this.pendingTrail = { turn, animate: s.profile.persona !== 'engineer' };
+      }
+    }
     // Store this turn's quiz, but the UI and answer handler unlock it only after Finish lesson.
     const question = fresh?.question || replyQuestion(replyText);
     s.pending = question ? { turn, question } : undefined;
+    if (question) s.turnInfo[turn] = { ...s.turnInfo[turn], question };
 
     const best = rewards.filter((r) => !r.news).sort((a, b) => b.points - a.points)[0];
     if (best && best.points > 0) this.buddy('cheer', `${best.text}! +${best.points}${news ? `  ${news.text}` : ''}`);
-    else if (s.feed.some((f) => f.turn === turn && f.text.startsWith('Skipped'))) this.buddy('worry', 'Skipping the check started a fire. Answer it to put it out.');
+    else if (inMain && s.feed.some((f) => f.turn === turn && f.text.startsWith('Skipped'))) this.buddy('worry', 'Skipping the check started a fire. Answer it to put it out.');
     else if (s.error) this.buddy('worry', 'Something went wrong. Details are below.');
     else if (fresh?.steps.length && s.pending) this.buddy('think', 'Start the lesson when you are ready. The quiz appears after you finish it.');
     else if (s.changes[turn]?.length) this.buddy('point', 'Done. The changes are marked in green; View diff shows exactly what changed.');
@@ -384,14 +426,16 @@ export class Controller {
     this.pushState();
   }
 
-  /** The user chose to skip Pip's question. In strict mode that starts a fire. */
+  /** The user chose to skip Pip's question. In strict mode, on code the agent changed, that starts a fire. */
   private skipQuestion(): void {
     const s = this.session;
     if (this.transitioning || !quizReady(s) || !s.pending) return;
-    appendEditorEvent(this.sideDir(), { turn: s.pending.turn + 1, files: [], debug_sessions: 0, debug_seconds: 0, selections: [], skipped_question: true });
+    const turn = s.pending.turn;
+    appendEditorEvent(this.sideDir(), { turn: turn + 1, files: [], debug_sessions: 0, debug_seconds: 0, selections: [], skipped_question: true, mode: s.mode });
     s.pending = undefined;
     this.recomputeGame(false);
-    if (s.mode === 'strict') this.buddy('worry', 'Skipped. In strict mode that starts a fire. Answer a later question about that code to put it out.');
+    const burned = this.sessions.isMain && s.city.some((b) => b.turn === turn && b.onFire);
+    if (burned) this.buddy('worry', 'Skipped, so that change is on fire. Answer a later question right to put it out.');
     else this.buddy('idle', 'Skipped. No problem, ask me about it later if you like.');
     this.pushState();
   }
@@ -404,18 +448,23 @@ export class Controller {
     await vscode.commands.executeCommand('vscode.diff', rev(info.before), rev(info.after), `${file} · message ${turn}`, { preview: true });
   }
 
+  /** The town, points and metrics always come from the main chat, and a side lesson shows the same town. */
   private recomputeGame(announce: boolean, turn?: number) {
-    const s = this.session;
-    const dir = this.sideDir();
+    const main = this.sessions.main;
+    const dir = sideDir(this.stateDir(), main.id);
     const events = readEvents(dir);
     const editorEvents = readEditorEvents(dir);
-    const game = computeCity(events, s.mode, editorEvents, readMayor(dir));
-    s.metrics = computeMetrics(events, readHistory(dir), editorEvents);
-    s.city = game.buildings;
-    s.feed = game.feed;
-    s.points = game.points;
-    s.streak = game.streak;
-    const fresh = turn === undefined ? [] : game.feed.filter((f) => f.turn === turn);
+    const game = computeCity(events, main.mode, editorEvents, readMayor(dir));
+    const metrics = computeMetrics(events, readHistory(dir), editorEvents);
+    for (const t of new Set([main, this.session])) {
+      t.metrics = metrics;
+      t.city = game.buildings;
+      t.feed = game.feed;
+      t.points = game.points;
+      t.streak = game.streak;
+    }
+    // A side lesson's turn numbers are its own, so it never claims the main chat's rewards.
+    const fresh = turn === undefined || !this.sessions.isMain ? [] : game.feed.filter((f) => f.turn === turn);
     if (announce) for (const r of fresh) if (r.points > 0 && !r.news) this.hub.post({ type: 'reward', points: r.points, reason: r.text });
     return fresh;
   }
@@ -466,6 +515,8 @@ export class Controller {
     const changed = await this.sessions.checkLesson(readText);
     if (s !== this.session || s.busy || this.transitioning) return;
     if (changed.length) return this.pauseStaleLesson();
+    delete s.litTrail;
+    this.setTrailContext(false);
     s.lesson = 'active';
     void vscode.commands.executeCommand('setContext', 'groundwork.lessonActive', true);
     await this.fx.showStep(this.walk(), false);
@@ -474,6 +525,7 @@ export class Controller {
 
   /** Close the lesson and clear every highlight, so the user can roam the code freely. */
   exitLesson(): void {
+    if (this.session.litTrail) return this.hideTrail(); // Esc also puts out the flow / connection highlights
     if (this.session.busy || this.transitioning) return;
     const s = this.session;
     if (s.lesson === 'active' || s.lesson === 'offered') s.lesson = 'closed';
@@ -526,7 +578,11 @@ export class Controller {
     if (this.session.busy || this.transitioning) return;
     this.transitioning = true;
     try {
+      const leaving = this.session;
       if (!(childId ? this.sessions.openChild(childId) : this.sessions.returnToParent())) return;
+      delete leaving.litTrail;
+      this.recomputeGame(false);
+      this.setTrailContext(false);
       this.fx.clear();
       this.fx.clearEdits();
       await this.sessions.checkLesson(readText);
@@ -539,11 +595,77 @@ export class Controller {
       }
       this.buddy(this.session.staleLessonFiles?.length ? 'worry' : 'idle', this.session.staleLessonFiles?.length
         ? 'Your lesson is saved, but shared code changed. Refresh it before continuing.'
-        : `Resumed your ${childId ? 'follow-up' : 'original'} lesson where you left off.`);
+        : childId ? 'Back in your side lesson, where you left off.' : 'Back in the main chat. I\'ll keep what you explored in mind.');
       this.pushState();
     } finally {
       this.transitioning = false;
     }
+  }
+
+  // ---- flow / connections: light the code up whenever the person asks to SEE how things run or connect ----
+
+  private setTrailContext(on: boolean): void {
+    void vscode.commands.executeCommand('setContext', 'groundwork.trailActive', on);
+  }
+
+  /** Put a message's trail on the code: all stops as numbered gold pins, or one stop singled out. */
+  private async lightTrail(turn: number, index: number | undefined, animate: boolean): Promise<void> {
+    const s = this.session;
+    const trail = s.trails?.[turn];
+    if (!trail || s.busy || this.transitioning) return;
+    // keep only places that still exist (the code may have changed since the reply)
+    const items: typeof trail.items = [];
+    for (const it of trail.items) {
+      const a = await validateAnchor(it.anchor);
+      if (a) items.push({ ...it, anchor: a });
+    }
+    if (s !== this.session || !items.length) {
+      this.buddy('worry', 'That code has changed since, so I can\'t light it up. Ask again for a fresh look.');
+      return;
+    }
+    // a lesson and a trail never share the editor
+    if (s.lesson === 'active') {
+      s.lesson = 'closed';
+      void vscode.commands.executeCommand('setContext', 'groundwork.lessonActive', false);
+    }
+    s.litTrail = { turn, index };
+    this.setTrailContext(true);
+    const walk: Walk = {
+      segments: items.map((it, i) => ({ text: it.label, anchor: it.anchor, pin: i + 1 })),
+      trace: items.map((it) => it.anchor),
+    };
+    if (items.length === 1) {
+      await this.fx.spotlight(items[0].anchor, items[0].label);
+    } else if (index === undefined) {
+      this.pushState();
+      await this.fx.showStep(walk, animate);
+    } else {
+      await this.fx.showStep(walk, false);
+      const it = items[Math.min(index, items.length - 1)];
+      await this.fx.spotlight(it.anchor, `${index + 1}. ${it.label}`);
+    }
+    const word = trail.kind === 'flow' ? 'flow' : trail.kind === 'links' ? 'connections' : 'place';
+    this.buddy('point', trail.kind === 'where' ? `Here it is: ${items[0].label}.` : `The ${word} is lit up in your code. Esc clears it.`);
+    this.pushState();
+  }
+
+  hideTrail(): void {
+    const s = this.session;
+    if (!s.litTrail) return;
+    delete s.litTrail;
+    this.setTrailContext(false);
+    this.fx.clear();
+    this.pushState();
+  }
+
+  /** Line numbers move when someone edits a lit file, so its highlights would point at the wrong code: put them out. */
+  watchTrailEdits(e: vscode.TextDocumentChangeEvent): void {
+    const lit = this.session.litTrail;
+    if (!lit || !e.contentChanges.length || e.document.uri.scheme !== 'file') return;
+    const file = relPath(e.document.uri);
+    if (!this.session.trails?.[lit.turn]?.items.some((it) => it.anchor.file === file)) return;
+    this.hideTrail();
+    this.buddy('idle', `You edited ${file}, so I cleared the highlights. Ask again for a fresh look.`);
   }
 
   /** Open a changed file as it is now (a normal editor, not a diff). */

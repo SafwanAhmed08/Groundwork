@@ -143,7 +143,7 @@
       {
         "command": "groundwork.exitLesson",
         "key": "escape",
-        "when": "groundwork.lessonActive && editorTextFocus && !findWidgetVisible && !suggestWidgetVisible && !inSnippetMode && !editorHasMultipleSelections && !parameterHintsVisible"
+        "when": "(groundwork.lessonActive || groundwork.trailActive) && editorTextFocus && !findWidgetVisible && !suggestWidgetVisible && !inSnippetMode && !editorHasMultipleSelections && !parameterHintsVisible"
       },
       {
         "command": "groundwork.nextStep",
@@ -169,6 +169,11 @@
           "default": "",
           "description": "Python used to run the agent. Empty: `python` on Windows, run `agent` directly elsewhere."
         },
+        "groundwork.autoHighlight": {
+          "type": "boolean",
+          "default": true,
+          "description": "When you ask how something flows, how things connect, or where something is, light those places up in your code automatically (Esc clears them)."
+        },
         "groundwork.mode": {
           "type": "string",
           "enum": [
@@ -176,7 +181,7 @@
             "strict"
           ],
           "default": "lenient",
-          "description": "Strict: ignoring Pip's check question starts a fire in your city."
+          "description": "Lenient: questions are optional and skipping costs nothing. Strict: right answers score double, wrong ones score nothing, and skipping a check on code the agent changed sets that building on fire. Neither mode blocks you."
         }
       }
     }

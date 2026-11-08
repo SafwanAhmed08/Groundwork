@@ -53,6 +53,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
     vscode.commands.registerCommand('groundwork.returnToParent', () => controller.handle({ type: 'returnToParent' })),
     vscode.commands.registerCommand('groundwork.nextStep', () => controller.handle({ type: 'stepBy', delta: 1 })),
     vscode.commands.registerCommand('groundwork.prevStep', () => controller.handle({ type: 'stepBy', delta: -1 })),
+    vscode.workspace.onDidChangeTextDocument((e) => controller.watchTrailEdits(e)),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration('groundwork')) controller.pushState();
     }),

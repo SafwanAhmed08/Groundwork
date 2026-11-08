@@ -5,7 +5,8 @@ import type { Anchor, LessonNavigation, Mode, Session } from './types';
 /** webview → extension */
 export type ToExt =
   | { type: 'ready' }
-  | { type: 'send'; text: string; selection?: Anchor }
+  /** branch: true only when the user explicitly opens a side lesson; otherwise the chat just continues */
+  | { type: 'send'; text: string; selection?: Anchor; branch?: boolean }
   | { type: 'returnToParent' }
   | { type: 'openChild'; id: string }
   | { type: 'refreshLesson' }
@@ -28,6 +29,9 @@ export type ToExt =
   /** a file reference in a reply, e.g. "shop/orders.py" or "shop/orders.py:14" */
   | { type: 'openRef'; ref: string }
   | { type: 'replay' }
+  /** light up a message's flow / connections in the code (all of it, or one stop), or turn the highlights off */
+  | { type: 'showTrail'; turn: number; index?: number }
+  | { type: 'hideTrail' }
   | { type: 'setMode'; mode: Mode }
   /** open the changed file itself (not the diff) */
   | { type: 'openFile'; file: string }

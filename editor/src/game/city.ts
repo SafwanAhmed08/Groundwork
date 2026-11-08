@@ -5,23 +5,34 @@
 //            changed code is sized by its coverage (metrics.ts): the share of its AI lines you have shown you
 //            understand, so it grows when you later pass a check on that code. Unchecked AI code is scaffolding.
 //   WHERE:   in the district (top-level folder) of the file the exchange was about.
-//   FIRE:    in strict mode a skipped question sets that exchange's building on fire; the next correct answer puts
-//            out the oldest fire.
+//   MODES:   neither mode ever blocks a message or forces an answer. Strict only raises the stakes (MODE_RULES):
+//                                     LENIENT              STRICT
+//              right answer           +40                  +80
+//              partly right           +20                  +10
+//              wrong answer           +10 (you tried)      0
+//              3 right in a row       landmark +30         landmark +60
+//              skip / move on         nothing              if that exchange CHANGED CODE: its building catches fire
+//                                                          (a question about something you only read never burns)
+//              fire out               -                    next right answer puts out the oldest fire, +25
+//            The mode that counts is the one set when the message was sent (recorded per message), so switching
+//            modes never re-scores the past.
 // Everything is a pure function of the side files (events.jsonl, editor_events.jsonl, mayor.jsonl), so the town can
 // be rebuilt any time and always agrees with what happened. Tune the numbers here.
 import type { AgentEvent, Building, BuildingKind, BuildingSize, CityEvent, EditorEvent, MayorNote, Mode } from '../shared/types';
 import { KINDS } from '../shared/types';
 import { district, turnCoverage, understanding } from './metrics';
 
+/** What an answer to Pip's check is worth, and whether skipping a check on changed code starts a fire. */
+export const MODE_RULES: Record<Mode, { correct: number; partly: number; wrong: number; streak: number; fires: boolean }> = {
+  lenient: { correct: 40, partly: 20, wrong: 10, streak: 30, fires: false },
+  strict: { correct: 80, partly: 10, wrong: 0, streak: 60, fires: true },
+};
+
 export const POINTS = {
-  checkCorrect: 40,
-  checkPartly: 20,
-  checkWrong: 10,
   fixedTested: 30,
   fixedUntested: 15,
   explored: 5,
   fireOut: 25,
-  streak: 30,
   /** a file you read on your own for at least 30 s (first time per file) */
   selfExplored: 3,
   /** a debugger run of at least 20 s before asking */
@@ -74,8 +85,16 @@ export function computeCity(
   const turns = events.filter((e) => e.kind === 'turn');
   const coverage = turnCoverage(understanding(turns));
 
-  // Questions the user skipped with the Skip button (the exchange that asked it is the one before the next message).
-  const skipped = new Set(editorEvents.filter((ev) => ev.skipped_question).map((ev) => ev.turn - 1));
+  // The mode each message was sent in (older sessions didn't record it: they use the current mode).
+  const modes = new Map<number, Mode>();
+  for (const ev of editorEvents) if (ev.mode && !ev.skipped_question) modes.set(ev.turn, ev.mode);
+  const rulesAt = (turn: number) => MODE_RULES[modes.get(turn) ?? mode];
+  const changedCode = (ev: AgentEvent) => ev.edited && ev.files_changed.some(isCode);
+
+  // Questions the user skipped with the Skip button (the exchange that asked it is the one before the next message),
+  // with the mode they were in when they skipped.
+  const skipped = new Map<number, Mode>();
+  for (const ev of editorEvents) if (ev.skipped_question) skipped.set(ev.turn - 1, ev.mode ?? mode);
 
   // What the user did on their own in the editor before each message.
   const seenFiles = new Set<string>();
@@ -94,21 +113,23 @@ export function computeCity(
 
     // How did the user do on Pip's last question?
     if (prev?.asked_question) {
+      const rules = rulesAt(e.turn);
       if (e.previous_check === 'correct') {
         streak += 1;
-        award(e.turn, POINTS.checkCorrect, 'Answered the check question');
+        award(e.turn, rules.correct, 'Answered the check question');
         size = streak % 3 === 0 ? 'landmark' : 'full';
-        if (streak % 3 === 0) award(e.turn, POINTS.streak, '3 right in a row: a landmark');
+        if (streak % 3 === 0) award(e.turn, rules.streak, '3 right in a row: a landmark');
         putOut(e.turn);
       } else if (e.previous_check === 'partly') {
         streak = 0;
-        award(e.turn, POINTS.checkPartly, 'Partly right');
+        award(e.turn, rules.partly, 'Partly right');
         size = 'small';
       } else if (e.previous_check === 'wrong') {
         streak = 0;
-        award(e.turn, POINTS.checkWrong, 'Not quite, but you tried');
+        award(e.turn, rules.wrong, rules.wrong ? 'Not quite, but you tried' : 'Not quite');
         size = 'kiosk';
-      } else if (e.previous_check === 'not_answered' && mode === 'strict') {
+      } else if (e.previous_check === 'not_answered' && rules.fires && changedCode(prev)) {
+        // Strict, and the exchange changed code: moving on without answering burns it. Never for a plain question.
         streak = 0;
         burn(byTurn(prev.turn), e.turn, 'Moved on without answering');
       }
@@ -144,7 +165,8 @@ export function computeCity(
       scaffolding: cov === 0,
       occupancy: cov ?? OCCUPANCY[finalSize],
     });
-    if (skipped.has(e.turn) && mode === 'strict') burn(buildings[buildings.length - 1], e.turn + 1, 'Skipped the question');
+    const skippedIn = skipped.get(e.turn);
+    if (skippedIn && MODE_RULES[skippedIn].fires && changedCode(e)) burn(buildings[buildings.length - 1], e.turn + 1, 'Skipped the question');
   });
 
   // The Mayor's headlines go in the news feed.

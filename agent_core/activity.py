@@ -2,7 +2,7 @@
 STATE_DIR/groundwork_<session>/editor_activity.json just before it runs ./agent).
 
 Only exists in the editor. Headless judging has none, and everything here is optional.
-Shape: {"files": [{"file": "shop/orders.py", "seconds": 130}], "debug_sessions": 1, "debug_seconds": 190,
+Shape: {"files": [{"file": "api/users.py", "seconds": 130}], "debug_sessions": 1, "debug_seconds": 190,
         "selections": [{"file": "...", "start": 12, "end": 18}]}
 """
 from __future__ import annotations

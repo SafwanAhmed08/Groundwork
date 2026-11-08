@@ -45,9 +45,20 @@ export type TurnInfo = {
   after?: string;
   /** the Tutor's 1-2 sentence summary of the reply, shown first */
   summary?: string;
+  /** how the agent answered this message (from events.jsonl), shown as a row of chips so the persona is visible */
+  persona?: string | null;
+  intent?: string | null;
+  refused?: string[];
+  /** the check question this reply ended with, if any */
+  question?: string;
 };
 
 // ---- mirrors of agent_core side files ----
+
+/** Places in the code to light up for a flow, a set of connections, or one location. */
+export type TrailKind = 'flow' | 'links' | 'where' | 'none';
+export type TrailItem = { label: string; anchor: Anchor };
+export type Trail = { kind: Exclude<TrailKind, 'none'>; items: TrailItem[] };
 
 /** steps.json, written by agent_core/tutor.py */
 export type Walkthrough = {
@@ -58,6 +69,9 @@ export type Walkthrough = {
   question?: string;
   /** empty when a lesson isn't worth it */
   steps: { title: string; text: string; anchor: Anchor }[];
+  /** the person asked to SEE how things run (flow), connect (links) or where one thing is (where); needs no lesson */
+  show?: TrailKind;
+  trail?: TrailItem[];
   check_question: string;
   minutes: number;
 };
@@ -128,6 +142,8 @@ export type EditorEvent = {
   selections: Anchor[];
   /** the user pressed Skip on Pip's question for this message */
   skipped_question?: boolean;
+  /** the game mode when this message was sent, so switching modes never re-scores the past */
+  mode?: Mode;
 };
 
 // ---- the game ----
@@ -183,6 +199,10 @@ export type Session = {
   messages: ChatMessage[];
   turns: number;
   walkthrough?: Walkthrough;
+  /** per message: the flow / connections / location the editor can light up (no lesson needed) */
+  trails?: Record<number, Trail>;
+  /** which message's trail is lit in the editor right now, and which stop (if one is singled out) */
+  litTrail?: { turn: number; index?: number };
   /** offered: a card you can start; active: stepping through it (highlights on); closed: a small chip to reopen */
   lesson?: 'offered' | 'active' | 'closed';
   currentStep: number;
