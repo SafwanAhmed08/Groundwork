@@ -1,13 +1,16 @@
 // Messages between the extension and the webviews.
 // Rule: the extension owns all state. Webviews send actions; the extension sends back the whole session.
-import type { Anchor, Mode, Session } from './types';
+import type { Anchor, LessonNavigation, Mode, Session } from './types';
 
 /** webview → extension */
 export type ToExt =
   | { type: 'ready' }
   | { type: 'send'; text: string; selection?: Anchor }
+  | { type: 'returnToParent' }
+  | { type: 'openChild'; id: string }
+  | { type: 'refreshLesson' }
   | { type: 'stop' }
-  /** Pip's pinned question: answer it, ask for a hint, or skip it */
+  /** The completed lesson's quiz: answer it, ask for a hint, or skip it */
   | { type: 'answer'; text: string }
   | { type: 'hint' }
   | { type: 'skipQuestion' }
@@ -16,6 +19,7 @@ export type ToExt =
   /** start the offered lesson (optionally at a given step); exit clears every highlight */
   | { type: 'startLesson'; index?: number }
   | { type: 'exitLesson' }
+  | { type: 'finishLesson' }
   | { type: 'openStep'; index: number }
   /** Next (+1) / Back (-1) through the walkthrough */
   | { type: 'stepBy'; delta: number }
@@ -43,6 +47,6 @@ export type Meta = {
 
 /** extension → webviews */
 export type ToPanel =
-  | { type: 'state'; session: Session; meta: Meta }
+  | { type: 'state'; session: Session; meta: Meta; navigation?: LessonNavigation }
   | { type: 'buddy'; mood: BuddyMood; text: string }
   | { type: 'reward'; points: number; reason: string };

@@ -83,6 +83,10 @@
         "title": "Groundwork: Exit lesson and clear highlights"
       },
       {
+        "command": "groundwork.returnToParent",
+        "title": "Groundwork: Back to original lesson"
+      },
+      {
         "command": "groundwork.nextStep",
         "title": "Groundwork: Next step"
       },
@@ -182,6 +186,7 @@
     "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc --noEmit",
     "check": "npm run typecheck && npm run build",
+    "test": "node scripts/test.mjs",
     "demo": "node scripts/make-demo.mjs"
   },
   "devDependencies": {

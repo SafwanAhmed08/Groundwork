@@ -1,7 +1,8 @@
 // The Guide panel: Pip, who Pip thinks you are, the walkthrough (hover a step to see it in the code), the chat.
 // It only draws what the extension sends; every action is posted back as a ToExt message.
 import './guide.css';
-import type { Mode, Session } from '../../src/shared/types';
+import type { LessonNavigation, Mode, Session } from '../../src/shared/types';
+import { quizReady } from '../../src/shared/lessonProgress';
 import type { BuddyMood, Meta, ToExt, ToPanel } from '../../src/shared/messages';
 import { PIP_SVG } from './pip';
 import { esc, markdown } from './markdown';
@@ -10,9 +11,19 @@ const vscode = acquireVsCodeApi();
 const send = (m: ToExt) => vscode.postMessage(m);
 
 let session: Session | undefined;
+let navigation: LessonNavigation | undefined;
+const scrollPositions = new Map<string, number>();
 let meta: Meta = { agentFound: true, agentPath: '' };
 let moodTimer: ReturnType<typeof setTimeout> | undefined;
-const saved = (vscode.getState() as { draft?: string; personaOpen?: boolean } | undefined) ?? {};
+const saved = (vscode.getState() as { draft?: string; drafts?: Record<string, string>; quizDrafts?: Record<string, string>; personaOpen?: boolean } | undefined) ?? {};
+const drafts = saved.drafts ?? {};
+const quizDrafts = saved.quizDrafts ?? {};
+let quizKey: string | undefined;
+const persistDrafts = () => {
+  if (session) drafts[session.id] = input.value;
+  if (quizKey) quizDrafts[quizKey] = quizInput.value;
+  vscode.setState({ ...saved, draft: input.value, drafts, quizDrafts });
+};
 
 const PERSONA: Record<string, string> = { beginner: 'Beginner', engineer: 'Engineer', vibe_coder: 'Vibe coder' };
 
@@ -30,11 +41,29 @@ app.innerHTML = `
   <section class="buddy-row">${PIP_SVG}<div class="bubble" id="bubble" aria-live="polite">Hi, I'm Pip. Ask me about this code, or select some code and press Ctrl+Alt+G.</div></section>
   <main id="main"></main>
   <footer class="composer">
+    <nav id="session-nav" class="session-nav" hidden aria-label="Lesson sessions">
+      <div id="parent-return" class="parent-return" hidden>
+        <button class="btn" id="parent-return-button" data-act="parent">← Back to original lesson</button>
+        <small id="parent-step"></small>
+      </div>
+      <details id="child-sessions" hidden><summary>Resume a follow-up lesson</summary><div id="child-list"></div></details>
+    </nav>
+    <section class="quiz-composer" id="quiz" hidden aria-label="Lesson quiz">
+      <label for="quiz-answer">Quiz answer</label>
+      <p id="quiz-prompt"></p>
+      <textarea id="quiz-answer" rows="2" aria-describedby="quiz-prompt" placeholder="Write your quiz answer here…"></textarea>
+      <div class="row">
+        <button class="btn primary" id="submit-answer" data-act="answer">Submit answer</button>
+        <button class="btn ghost" id="quiz-hint" data-act="hint">Hint</button>
+        <button class="btn ghost" id="quiz-skip" data-act="skip">Skip</button>
+      </div>
+    </section>
+    <label for="input">New question</label>
     <textarea id="input" rows="3" placeholder="Ask about the code, or describe a bug…"></textarea>
     <div class="row">
       <button class="btn ghost" data-act="city">City</button>
       <button class="btn ghost" data-act="map">Code map</button>
-      <button class="btn ghost" data-act="new">New session</button>
+      <button class="btn ghost" id="new-session" data-act="new">New independent session</button>
       <span class="grow"></span>
       <button class="btn stop" id="stop" data-act="stop" title="Stop the agent (Esc)" hidden>■ Stop</button>
       <button class="btn primary" id="send" data-act="send">Send</button>
@@ -42,23 +71,41 @@ app.innerHTML = `
   </footer>`;
 
 const input = document.getElementById('input') as HTMLTextAreaElement;
+const quizInput = document.getElementById('quiz-answer') as HTMLTextAreaElement;
 input.value = saved.draft ?? '';
-input.addEventListener('input', () => vscode.setState({ ...saved, draft: input.value }));
+input.addEventListener('input', persistDrafts);
 input.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && session?.busy) send({ type: 'stop' });
-  if (e.key === 'Enter' && !e.shiftKey) {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
     e.preventDefault();
     submit();
   }
 });
 
+quizInput.addEventListener('input', persistDrafts);
+quizInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && session?.busy) send({ type: 'stop' });
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+    e.preventDefault();
+    submitAnswer();
+  }
+});
+
 function submit(): void {
   const text = input.value.trim();
-  if (!text || session?.busy) return;
+  if (!text || !session || session.busy || !meta.agentFound) return;
   send({ type: 'send', text });
   input.value = '';
   input.placeholder = 'Ask about the code, or describe a bug…';
-  vscode.setState({ ...saved, draft: '' });
+  persistDrafts();
+}
+
+function submitAnswer(): void {
+  const text = quizInput.value.trim();
+  if (!text || !session || !quizReady(session) || !meta.agentFound) return;
+  send({ type: 'answer', text });
+  quizInput.value = '';
+  persistDrafts();
 }
 
 function setMood(mood: BuddyMood): void {
@@ -112,6 +159,12 @@ function walkthroughCard(s: Session): string {
   if (!w?.steps.length) return '';
   const state = s.lesson ?? 'offered';
   const meta = `${w.steps.length} steps · about ${w.minutes} min`;
+  if (s.staleLessonFiles?.length) {
+    return `<section class="card walk"><span class="lbl">Saved lesson · step ${s.currentStep + 1} of ${w.steps.length}</span>
+      <p>The shared code changed in ${s.staleLessonFiles.map((f) => `<code>${esc(f)}</code>`).join(', ')}.
+      Your place is saved, but highlights and the quiz are paused.</p>
+      <button class="btn" data-act="refresh" ${s.busy ? 'disabled' : ''}>Refresh lesson from current code</button></section>`;
+  }
   if (state === 'closed') {
     return `<div class="lesson-chip"><span class="lbl">Lesson</span> ${esc(meta)}
       <button class="link" data-act="start">Open</button></div>`;
@@ -146,7 +199,7 @@ function walkthroughCard(s: Session): string {
       <div class="dots">${dots}</div>
       <button class="btn ${last ? 'ghost' : 'primary'}" data-act="next" ${last ? 'disabled' : ''}>Next →</button>
     </div>
-    ${last ? `<div class="row end"><button class="btn" data-act="exit">Finish lesson</button></div>` : ''}
+    ${last ? `<div class="row end"><button class="btn" data-act="finish">Finish lesson</button></div>` : ''}
   </section>`;
 }
 
@@ -206,16 +259,9 @@ function chat(s: Session): string {
       const full = summary
         ? `<details class="full"><summary>Full explanation</summary><div class="full-body">${markdown(m.text)}</div></details>`
         : `<div class="full-body">${markdown(m.text)}</div>`;
-      // Pip's open question closes the summary, highlighted. You answer it in the normal box below.
-      const open = s.pending && s.pending.turn === m.turn && !s.busy ? s.pending.question : '';
-      const ask = open
-        ? `<div class="pip-q"><span class="q-mark">?</span><div><div class="pip-q-text">${esc(open)}</div>
-            <div class="pip-q-acts"><button class="link" data-act="hint">Hint</button>
-            <button class="link" data-act="skip" title="${s.mode === 'strict' ? 'Skipping starts a fire in your city (strict mode)' : 'Skip this question'}">Skip</button></div></div></div>`
-        : '';
       return `<div class="msg agent">
-          ${summary ? `<div class="short"><span class="lbl">In short</span><p>${esc(summary)}</p>${ask}</div>` : ''}
-          ${didLine(s, m.turn)}${changesCard(s, m.turn)}${walk}${full}${summary ? '' : ask}
+          ${summary ? `<div class="short"><span class="lbl">In short</span><p>${esc(summary)}</p></div>` : ''}
+          ${didLine(s, m.turn)}${changesCard(s, m.turn)}${walk}${full}
         </div>`;
     })
     .join('')}</section>`;
@@ -226,6 +272,26 @@ function render(): void {
   const main = document.getElementById('main')!;
   const nearBottom = main.scrollHeight - main.scrollTop - main.clientHeight < 80;
   if (!s) return;
+  const parent = navigation?.parent;
+  const children = navigation?.children ?? [];
+  document.getElementById('session-nav')!.hidden = !parent && !children.length;
+  document.getElementById('parent-return')!.hidden = !parent;
+  const returnButton = document.getElementById('parent-return-button') as HTMLButtonElement;
+  returnButton.disabled = s.busy;
+  returnButton.title = parent?.title ?? '';
+  document.getElementById('parent-step')!.textContent = parent ? `Step ${parent.step} of ${parent.total}` : '';
+  document.getElementById('child-sessions')!.hidden = !children.length;
+  document.getElementById('child-list')!.innerHTML = children.map((child) =>
+    `<button class="btn child-link" data-act="child" data-id="${esc(child.id)}" ${s.busy ? 'disabled' : ''}>${esc(child.title)}</button>`).join('');
+  const ready = quizReady(s);
+  document.getElementById('quiz')!.hidden = !ready;
+  document.getElementById('quiz-prompt')!.textContent = ready ? s.pending?.question ?? '' : '';
+  quizInput.disabled = !ready || !meta.agentFound;
+  for (const id of ['submit-answer', 'quiz-hint', 'quiz-skip']) {
+    (document.getElementById(id) as HTMLButtonElement).disabled = !ready || !meta.agentFound;
+  }
+  document.getElementById('quiz-skip')!.title = s.mode === 'strict' ? 'Skipping starts a fire in your city (strict mode)' : 'Skip this quiz';
+  (document.getElementById('new-session') as HTMLButtonElement).disabled = s.busy;
   document.getElementById('pts')!.textContent = `★ ${s.points}`;
   document.getElementById('m-lenient')!.classList.toggle('on', s.mode === 'lenient');
   document.getElementById('m-strict')!.classList.toggle('on', s.mode === 'strict');
@@ -233,6 +299,7 @@ function render(): void {
   const sendBtn = document.getElementById('send') as HTMLButtonElement;
   sendBtn.disabled = !meta.agentFound;
   sendBtn.hidden = s.busy;
+  sendBtn.textContent = navigation?.canBranch ? 'New follow-up lesson' : 'Send';
   const stopBtn = document.getElementById('stop') as HTMLButtonElement;
   stopBtn.hidden = !s.busy;
   stopBtn.disabled = s.status === 'Stopping…';
@@ -244,11 +311,11 @@ function render(): void {
   const error = s.error ? `<div class="fb no">${esc(s.error)}</div>` : '';
   main.innerHTML = missing + personaCard(s) + chat(s) + status + error;
 
-  // Pip's question sits at the end of its reply; the normal box is where you answer it.
-  input.placeholder = s.pending && !s.busy ? 'Answer Pip’s question, or ask something else…' : 'Ask about the code, or describe a bug…';
+  input.placeholder = navigation?.canBranch ? 'Ask a new question in a follow-up lesson…'
+    : parent ? 'Ask another question in this follow-up…' : 'Ask about the code, or describe a bug…';
   main.querySelector('details.persona')?.addEventListener('toggle', (e) => {
     saved.personaOpen = (e.target as HTMLDetailsElement).open;
-    vscode.setState({ ...saved, draft: input.value });
+    persistDrafts();
   });
   if (nearBottom || s.busy) main.scrollTop = main.scrollHeight;
 }
@@ -260,6 +327,11 @@ document.addEventListener('click', (e) => {
   if (!el) return;
   const act = el.dataset.act;
   if (act === 'send') submit();
+  else if (act === 'answer') submitAnswer();
+  else if (act === 'finish') send({ type: 'finishLesson' });
+  else if (act === 'parent') send({ type: 'returnToParent' });
+  else if (act === 'child') send({ type: 'openChild', id: el.dataset.id ?? '' });
+  else if (act === 'refresh') send({ type: 'refreshLesson' });
   else if (act === 'stop') send({ type: 'stop' });
   else if (act === 'mode') send({ type: 'setMode', mode: el.dataset.mode as Mode });
   else if (act === 'city') send({ type: 'openCity' });
@@ -298,9 +370,27 @@ document.addEventListener('mouseover', (e) => {
 window.addEventListener('message', (e: MessageEvent<ToPanel>) => {
   const m = e.data;
   if (m.type === 'state') {
+    const switched = session?.id !== m.session.id;
+    if (switched && session) {
+      drafts[session.id] = input.value;
+      scrollPositions.set(session.id, document.getElementById('main')!.scrollTop);
+    }
+    if (quizKey) quizDrafts[quizKey] = quizInput.value;
     session = m.session;
     meta = m.meta;
+    navigation = m.navigation;
+    const nextKey = session.pending ? `${session.id}:${session.pending.turn}` : undefined;
+    if (nextKey !== quizKey) {
+      quizKey = nextKey;
+      quizInput.value = quizKey ? quizDrafts[quizKey] ?? '' : '';
+    }
+    if (switched) {
+      input.value = drafts[session.id] ?? (Object.keys(drafts).length ? '' : saved.draft ?? '');
+      hovered = undefined;
+    }
+    persistDrafts();
     render();
+    if (switched && scrollPositions.has(session.id)) document.getElementById('main')!.scrollTop = scrollPositions.get(session.id)!;
   } else if (m.type === 'buddy') say(m.text, m.mood);
   else if (m.type === 'reward') floatReward(m.points);
 });

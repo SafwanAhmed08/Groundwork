@@ -143,6 +143,13 @@ export type CityEvent = { turn: number; points: number; text: string; news?: boo
 
 export type Mode = 'lenient' | 'strict';
 
+export type LessonNavigation = {
+  parent?: { id: string; title: string; step: number; total: number };
+  title: string;
+  children: { id: string; title: string }[];
+  canBranch: boolean;
+};
+
 export type Session = {
   id: string;
   messages: ChatMessage[];
@@ -151,12 +158,16 @@ export type Session = {
   /** offered: a card you can start; active: stepping through it (highlights on); closed: a small chip to reopen */
   lesson?: 'offered' | 'active' | 'closed';
   currentStep: number;
+  /** Set only by Finish lesson, scoped to this walkthrough's turn. */
+  completedLessonTurn?: number;
+  /** Shared files changed since this lesson was generated; old highlights and quiz are paused. */
+  staleLessonFiles?: string[];
   profile: Profile;
   codemap?: CodeMap;
   /** per message: what the agent looked at and changed, and the per-file changes */
   turnInfo: Record<number, TurnInfo>;
   changes: Record<number, FileChange[]>;
-  /** Pip's open question, shown highlighted at the end of its reply until answered, skipped or replaced */
+  /** Quiz for this turn, kept hidden until the matching lesson is explicitly completed. */
   pending?: { turn: number; question: string };
   city: Building[];
   feed: CityEvent[];

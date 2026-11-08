@@ -20,7 +20,9 @@ import {
 } from './agent/sideFiles';
 import { computeCity } from './game/city';
 import { validateAnchor } from './context/snippets';
-import { relPath, toUri, workspaceRoot } from './context/files';
+import { readText, toUri, workspaceRoot } from './context/files';
+import { LessonSessions } from './lessonSessions';
+import { quizReady } from './shared/lessonProgress';
 import { EditFollower, RevisionProvider } from './editor/follow';
 import type { EditorEffects } from './editor/effects';
 import type { ActivityTracker } from './editor/tracker';
@@ -31,7 +33,7 @@ const STUCK_DEBUGGING_SEC = 600;
 
 function freshSession(mode: Mode): Session {
   return {
-    id: `gw-${Date.now().toString(36)}`,
+    id: `gw-${Date.now().toString(36)}-${uid('s')}`,
     messages: [],
     turns: 0,
     currentStep: 0,
@@ -55,7 +57,9 @@ function replyQuestion(text: string): string {
 }
 
 export class Controller {
-  private session: Session;
+  private sessions: LessonSessions;
+  private transitioning = false;
+  private get session(): Session { return this.sessions.current; }
   private run?: AgentRun;
   private pushTimer?: ReturnType<typeof setTimeout>;
   private warnedGit = false;
@@ -68,7 +72,7 @@ export class Controller {
     private readonly hub: PanelHub,
     private readonly tracker: ActivityTracker,
   ) {
-    this.session = freshSession(vscode.workspace.getConfiguration('groundwork').get<Mode>('mode', 'lenient'));
+    this.sessions = new LessonSessions(freshSession(vscode.workspace.getConfiguration('groundwork').get<Mode>('mode', 'lenient')));
     const timer = setInterval(() => this.checkStuck(), 30_000);
     // Watch the agent write: open the file it's editing and mark the lines in green.
     this.follower = new EditFollower((file, start, end) => {
@@ -77,7 +81,7 @@ export class Controller {
       this.pushSoon();
     });
     ctx.subscriptions.push(
-      { dispose: () => clearInterval(timer) },
+      { dispose: () => { clearInterval(timer); clearTimeout(this.pushTimer); this.run?.stop(); } },
       this.follower,
       vscode.workspace.registerTextDocumentContentProvider(RevisionProvider.scheme, new RevisionProvider()),
     );
@@ -108,7 +112,7 @@ export class Controller {
   }
 
   pushState(): void {
-    this.hub.post({ type: 'state', session: this.session, meta: this.meta() });
+    this.hub.post({ type: 'state', session: this.session, meta: this.meta(), navigation: this.sessions.navigation() });
   }
 
   /** Streaming updates arrive many times a second; send at most ~8 per second. */
@@ -132,6 +136,15 @@ export class Controller {
           return;
         case 'send':
           return await this.send(m.text, m.selection);
+        case 'returnToParent':
+          return await this.switchLesson();
+        case 'openChild':
+          return await this.switchLesson(m.id);
+        case 'refreshLesson':
+          if (this.session.staleLessonFiles?.length) {
+            await this.send(`Explain this saved lesson again using current code, without editing files.\n\n${this.sessions.context(false)}`, undefined, false);
+          }
+          return;
         case 'stop':
           if (this.run) {
             this.session.status = 'Stopping…';
@@ -144,7 +157,8 @@ export class Controller {
         case 'openFile':
           return await this.openFile(m.file);
         case 'answer':
-          return await this.send(m.text);
+          if (quizReady(this.session)) await this.send(m.text, undefined, false);
+          return;
         case 'hint':
           return await this.hint();
         case 'skipQuestion':
@@ -155,6 +169,8 @@ export class Controller {
           return await this.startLesson(m.index ?? 0);
         case 'exitLesson':
           return this.exitLesson();
+        case 'finishLesson':
+          return await this.finishLesson();
         case 'openStep':
           return await this.openStep(m.index);
         case 'stepBy':
@@ -165,8 +181,7 @@ export class Controller {
           return await this.openRef(m.ref);
         case 'replay':
           if (this.session.walkthrough && this.session.lesson === 'active') {
-            await this.fx.showStep(this.walk());
-            await this.openStep(this.session.currentStep);
+            await this.startLesson(this.session.currentStep);
           }
           return;
         case 'setMode':
@@ -181,12 +196,12 @@ export class Controller {
           await vscode.commands.executeCommand('groundwork.openMap');
           return;
         case 'newSession': {
-          this.run?.stop();
+          if (this.session.busy || this.transitioning) return;
           this.fx.clear();
           void vscode.commands.executeCommand('setContext', 'groundwork.lessonActive', false);
           const oldDir = this.sideDir();
           this.fx.clearEdits();
-          this.session = freshSession(this.session.mode);
+          this.sessions = new LessonSessions(freshSession(this.session.mode));
           carryProfile(oldDir, this.sideDir());
           this.session.profile = readProfile(this.sideDir());
           this.nudged.clear();
@@ -203,8 +218,18 @@ export class Controller {
     }
   }
 
-  async send(text: string, selection?: Anchor): Promise<void> {
-    const s = this.session;
+  async send(text: string, selection?: Anchor, fork = true): Promise<void> {
+    if (!text.trim() || this.session.busy || this.transitioning) return;
+    this.transitioning = true;
+    try {
+      await this.sendTurn(text, selection, fork);
+    } finally {
+      this.transitioning = false;
+    }
+  }
+
+  private async sendTurn(text: string, selection: Anchor | undefined, fork: boolean): Promise<void> {
+    let s = this.session;
     const ask = text.trim();
     if (!ask || s.busy) return;
     const spec = findAgent(this.ctx);
@@ -219,7 +244,20 @@ export class Controller {
       void vscode.window.showWarningMessage('Groundwork works best in a git repository: undo and "what changed" rely on it.');
     }
 
-    // A new message ends any open lesson, so old highlights don't linger.
+    let parentContext = '';
+    if (fork && this.sessions.canBranch) {
+      parentContext = this.sessions.context();
+      const oldDir = this.sideDir();
+      this.sessions.branch(freshSession(s.mode));
+      s = this.session;
+      carryProfile(oldDir, this.sideDir());
+      s.profile = readProfile(this.sideDir());
+      this.fx.clear();
+      this.fx.clearEdits();
+      void vscode.commands.executeCommand('setContext', 'groundwork.lessonActive', false);
+    }
+
+    // Only the current session's lesson is replaced. A branched parent is left intact.
     if (s.lesson === 'active' || s.lesson === 'offered') {
       s.lesson = 'closed';
       void vscode.commands.executeCommand('setContext', 'groundwork.lessonActive', false);
@@ -237,7 +275,8 @@ export class Controller {
     this.buddy('think', 'Let me look at the code.');
     this.pushState();
 
-    const message = selection ? `${ask}\n\n(I have ${selection.file} lines ${selection.start}-${selection.end} selected in the editor.)` : ask;
+    const selected = selection ? `${ask}\n\n(I have ${selection.file} lines ${selection.start}-${selection.end} selected in the editor.)` : ask;
+    const message = parentContext ? `${parentContext}\n\nUser's follow-up:\n${selected}` : selected;
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       WORKSPACE: ws.fsPath,
@@ -306,11 +345,13 @@ export class Controller {
       for (const step of fresh.steps) step.anchor = (await validateAnchor(step.anchor)) ?? step.anchor;
       s.walkthrough = fresh;
       s.currentStep = 0;
+      s.completedLessonTurn = undefined;
+      await this.sessions.captureLesson(readText);
       if (fresh.summary) s.turnInfo[turn] = { ...s.turnInfo[turn], summary: fresh.summary };
       // Offer a lesson only when there is one; nothing moves in the editor until the user starts it.
       s.lesson = fresh.steps.length ? 'offered' : undefined;
     }
-    // Pip's one question for this message, pinned above the input until answered or skipped.
+    // Store this turn's quiz, but the UI and answer handler unlock it only after Finish lesson.
     const question = fresh?.question || replyQuestion(replyText);
     s.pending = question ? { turn, question } : undefined;
 
@@ -318,7 +359,7 @@ export class Controller {
     if (best && best.points > 0) this.buddy('cheer', `${best.text}! +${best.points}${news ? `  ${news.text}` : ''}`);
     else if (s.feed.some((f) => f.turn === turn && f.text.startsWith('Skipped'))) this.buddy('worry', 'Skipping the check started a fire. Answer it to put it out.');
     else if (s.error) this.buddy('worry', 'Something went wrong. Details are below.');
-    else if (s.pending) this.buddy('think', 'Your turn: answer my question (highlighted in the reply), or ask for a hint.');
+    else if (fresh?.steps.length && s.pending) this.buddy('think', 'Start the lesson when you are ready. The quiz appears after you finish it.');
     else if (s.changes[turn]?.length) this.buddy('point', 'Done. The changes are marked in green; View diff shows exactly what changed.');
     else this.buddy('idle', 'Ask me anything else about this code.');
   }
@@ -326,14 +367,14 @@ export class Controller {
   /** A hint for Pip's question: walk the lesson if there is one, otherwise ask the agent for a hint. */
   private async hint(): Promise<void> {
     const s = this.session;
-    if (!s.pending) return;
+    if (s.busy || this.transitioning || !quizReady(s) || !s.pending) return;
     if (s.walkthrough?.steps.length && s.walkthrough.turn === s.pending.turn) {
       this.buddy('point', 'Here is a hint: step through this lesson, then answer.');
       await this.startLesson(0);
       return;
     }
     const pending = s.pending;
-    await this.send("Can I have a hint for your question? Please don't give me the answer yet.");
+    await this.send("Can I have a hint for your question? Please don't give me the answer yet.", undefined, false);
     if (!this.session.pending) this.session.pending = pending; // keep the original question open
     this.pushState();
   }
@@ -341,7 +382,7 @@ export class Controller {
   /** The user chose to skip Pip's question. In strict mode that starts a fire. */
   private skipQuestion(): void {
     const s = this.session;
-    if (!s.pending) return;
+    if (this.transitioning || !quizReady(s) || !s.pending) return;
     appendEditorEvent(this.sideDir(), { turn: s.pending.turn + 1, files: [], debug_sessions: 0, debug_seconds: 0, selections: [], skipped_question: true });
     s.pending = undefined;
     this.recomputeGame(false);
@@ -381,7 +422,11 @@ export class Controller {
   /** The user chose to start the lesson: highlights go on, the editor follows their Back/Next only. */
   async startLesson(index: number): Promise<void> {
     const s = this.session;
+    if (s.busy || this.transitioning) return;
     if (!s.walkthrough?.steps.length) return;
+    const changed = await this.sessions.checkLesson(readText);
+    if (s !== this.session || s.busy || this.transitioning) return;
+    if (changed.length) return this.pauseStaleLesson();
     s.lesson = 'active';
     void vscode.commands.executeCommand('setContext', 'groundwork.lessonActive', true);
     await this.fx.showStep(this.walk(), false);
@@ -390,6 +435,7 @@ export class Controller {
 
   /** Close the lesson and clear every highlight, so the user can roam the code freely. */
   exitLesson(): void {
+    if (this.session.busy || this.transitioning) return;
     const s = this.session;
     if (s.lesson === 'active' || s.lesson === 'offered') s.lesson = 'closed';
     void vscode.commands.executeCommand('setContext', 'groundwork.lessonActive', false);
@@ -399,6 +445,7 @@ export class Controller {
   }
 
   async openStep(index: number): Promise<void> {
+    if (this.session.busy || this.transitioning || this.session.staleLessonFiles?.length) return;
     const steps = this.session.walkthrough?.steps ?? [];
     const step = steps[index];
     if (!step) return;
@@ -411,6 +458,53 @@ export class Controller {
 
   stepBy(delta: number): Promise<void> {
     return this.openStep(this.session.currentStep + delta);
+  }
+
+  /** Only the explicit Finish action on the final step unlocks the quiz. */
+  async finishLesson(): Promise<void> {
+    const s = this.session;
+    const w = s.walkthrough;
+    if (s.busy || this.transitioning || s.lesson !== 'active' || !w?.steps.length || s.currentStep !== w.steps.length - 1) return;
+    const changed = await this.sessions.checkLesson(readText);
+    if (s !== this.session || s.busy || this.transitioning) return;
+    if (changed.length) return this.pauseStaleLesson();
+    s.completedLessonTurn = w.turn;
+    s.lesson = 'closed';
+    this.fx.clear();
+    void vscode.commands.executeCommand('setContext', 'groundwork.lessonActive', false);
+    this.buddy('cheer', quizReady(s) ? 'Lesson complete. Your quiz is ready below.' : 'Lesson complete.');
+    this.pushState();
+  }
+
+  private pauseStaleLesson(): void {
+    this.fx.clear();
+    void vscode.commands.executeCommand('setContext', 'groundwork.lessonActive', false);
+    this.buddy('worry', 'The shared code changed. Refresh the saved lesson before using its highlights or quiz.');
+    this.pushState();
+  }
+
+  private async switchLesson(childId?: string): Promise<void> {
+    if (this.session.busy || this.transitioning) return;
+    this.transitioning = true;
+    try {
+      if (!(childId ? this.sessions.openChild(childId) : this.sessions.returnToParent())) return;
+      this.fx.clear();
+      this.fx.clearEdits();
+      await this.sessions.checkLesson(readText);
+      const active = this.session.lesson === 'active' && !this.session.staleLessonFiles?.length;
+      await vscode.commands.executeCommand('setContext', 'groundwork.lessonActive', active);
+      if (active) {
+        await this.fx.showStep(this.walk(), false);
+        const step = this.session.walkthrough?.steps[this.session.currentStep];
+        if (step) await this.fx.spotlight(step.anchor, `${this.session.currentStep + 1}. ${step.title}`);
+      }
+      this.buddy(this.session.staleLessonFiles?.length ? 'worry' : 'idle', this.session.staleLessonFiles?.length
+        ? 'Your lesson is saved, but shared code changed. Refresh it before continuing.'
+        : `Resumed your ${childId ? 'follow-up' : 'original'} lesson where you left off.`);
+      this.pushState();
+    } finally {
+      this.transitioning = false;
+    }
   }
 
   /** Open a changed file as it is now (a normal editor, not a diff). */

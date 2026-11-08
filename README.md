@@ -90,6 +90,18 @@ check question. Select code + **Ctrl+Alt+G** asks about those lines. **Open city
 The extension runs `../agent` with `GROUNDWORK_EDITOR=1` and reads the side files after each message.
 On Windows, set `groundwork.python` to a Python that has pytest, with forward slashes (`C:/.../python.exe`).
 
+Lesson flow:
+- A new question while a parent lesson exists opens a child session. Its conversation and quiz are separate;
+  both sessions use the same project files. Further questions inside a child stay in that child (one level only).
+- **Back to original lesson** stays in the bottom composer, above the inputs, outside the scrolling answers.
+  It restores the parent's exact step, question and completion state. Saved children can be resumed there too.
+- **Quiz answer** is a separate input. It appears only after **Finish lesson** on the final step. Merely reaching
+  the last step, choosing **Exit**, or choosing **Not now** does not unlock it. Every new lesson starts incomplete.
+- Returning never reverts code. If shared files changed, old highlights and the quiz pause until you explicitly
+  refresh the lesson. **New independent session** starts over. Sessions live in the current extension window.
+
+Verify the combined Guide/controller flow without model calls: `cd editor && npm test && npm run check`.
+
 ### Run in JetBrains Air
 
 `./agent --acp` runs Groundwork as one long-running [Agent Client Protocol](https://agentclientprotocol.com) server
