@@ -1,4 +1,4 @@
-"""Mayor: the observer that builds the user's town. Editor only, after each reply, never touching judged output.
+"""Mayor: the observer that builds the user's town. Editor only, after each reply, never touching CLI output.
 
 It reads one exchange (what the user asked or answered, what the assistant said, how their answer to the last
 question went) and decides WHAT to build: a building kind that fits the topic, a name that's personal to this

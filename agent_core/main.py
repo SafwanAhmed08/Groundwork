@@ -154,7 +154,7 @@ async def handle(turn: Turn) -> str:
     except (APIConnectionError, AuthenticationError) as exc:
         print(f"model unreachable: {exc!r}", file=sys.stderr)
         reply = NO_MODEL if not ctx.files_changed else _honest_partial(ctx, "I lost the connection to the language model.")
-    except Exception as exc:  # never crash: the harness counts a non-zero exit as a failed message
+    except Exception as exc:  # keep CLI sessions usable even after a failed turn
         print(f"turn failed: {exc!r}", file=sys.stderr)
         reply = _honest_partial(ctx, "Something went wrong on my side.")
 

@@ -1,4 +1,4 @@
-// Runs ./agent exactly like the InstaLily harness does: one process per user message, message on stdin, reply on
+// Runs ./agent locally: one process per user message, message on stdin, reply on
 // stdout, memory in STATE_DIR. Adds GROUNDWORK_EDITOR=1 so the agent also writes the walkthrough (steps.json).
 import * as vscode from 'vscode';
 import * as fs from 'fs';
@@ -133,7 +133,7 @@ export async function isCleanGitRepo(cwd: string): Promise<boolean> {
   return (await isGitRepo(cwd)) && !(await git(cwd, ['status', '--porcelain']));
 }
 
-/** The harness commits the workspace after every message; we do the same so the agent's undo/diff tools work. */
+/** Record agent changes so its undo/diff tools work. */
 export async function commitTurn(cwd: string, turn: number, files: string[]): Promise<void> {
   if (!(await isGitRepo(cwd))) return;
   const paths = [...new Set(files)].filter((file) => file && !path.isAbsolute(file) &&

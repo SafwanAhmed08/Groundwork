@@ -4,7 +4,7 @@ Uses the configured provider key, so model calls may incur API charges.
 
 Example (from the repo root, with pytest installed in the Python you use):
   python scripts/try_session.py --repo editor/demo --tests tests \
-      "Explain how this shop handles payments."
+      "Why is the average calculation wrong?"
 
 Use --repo for another project and --hidden to supply an optional external test folder.
 """
@@ -42,7 +42,7 @@ def main() -> int:
     def git(*a: str) -> str:
         return subprocess.run(["git", *a], cwd=ws, capture_output=True, text=True).stdout.strip()
 
-    ident = ["-c", "user.email=harness@local", "-c", "user.name=harness"]
+    ident = ["-c", "user.email=groundwork@local", "-c", "user.name=Groundwork"]
     git("init", "-q"); git("add", "-A"); git(*ident, "commit", "-qm", "start")
     env = dict(os.environ, WORKSPACE=str(ws), STATE_DIR=str(state), SESSION_ID="try-session", TURN_TIMEOUT_SEC="600", PYTHONIOENCODING="utf-8")
 

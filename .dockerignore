@@ -16,7 +16,6 @@ tests
 # prebuilt extension package and editor settings: for running locally, not part of the agent
 release
 config
-.env
 .env.*
 *.pem
 *.key

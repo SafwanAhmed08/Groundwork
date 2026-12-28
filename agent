@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Groundwork agent: the command the HackTheBurgh harness runs once per user message.
+"""Groundwork agent: a command that runs once per user message.
 
 stdin  = the user's newest message      stdout = our reply      exit code = always 0
 Memory between messages lives in STATE_DIR. See agent_core/main.py for what happens in a turn.
 
-This file stays tiny on purpose: it prints a first line straight away (time to first output is scored) and only
+This file stays tiny on purpose: it prints a first line straight away and only
 then loads the Agents SDK, which takes a couple of seconds to import.
 """
 import os
@@ -28,7 +28,7 @@ def _add_paths() -> None:
 
 
 def _acp() -> int:
-    """`./agent --acp`: long-running Agent Client Protocol server for JetBrains Air (local only, not judged).
+    """`./agent --acp`: long-running Agent Client Protocol server for JetBrains Air (optional).
     stdout carries protocol messages only, so no first line here; errors go to stderr."""
     try:
         _add_paths()
@@ -64,7 +64,7 @@ def main() -> int:
     except KeyboardInterrupt:
         sys.stdout.write("Stopped before the agent finished. Check the project diff before continuing.\n")
         return 0
-    except Exception as exc:  # last line of defence: a non-zero exit fails the message
+    except Exception as exc:  # last line of defence
         print(f"agent failed to start: {exc!r}", file=sys.stderr)
         sys.stdout.write("Something went wrong on my side before I could look at your code, so I haven't changed anything. Please try again.\n")
         sys.stdout.flush()

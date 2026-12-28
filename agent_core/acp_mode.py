@@ -1,6 +1,6 @@
 """ACP mode: one long-running process speaking the Agent Client Protocol (JSON-RPC over stdio), for JetBrains Air.
 
-Started by `./agent --acp`. Local use only: the judged image never runs this and does not ship the ACP SDK
+Started by `./agent --acp`. Optional mode: the standard CLI does not require the ACP SDK
 (requirements-acp.txt is installed into vendor/ by hand). Based on the SDK's examples/echo_agent.py (0.12.x).
 
   new_session  workspace = the cwd Air sends, state = ~/.groundwork/acp/<session id>

@@ -1,5 +1,5 @@
 """Tutor: shapes each reply for the editor. Editor only (GROUNDWORK_EDITOR=1), after the reply is printed, so the
-judged stdout is never affected.
+CLI stdout is never affected.
 
 Writes steps.json with:
   summary   1-2 sentences: the answer in short (shown first in the panel)

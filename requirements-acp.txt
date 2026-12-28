@@ -1,4 +1,2 @@
-# Local only: JetBrains Air (ACP) mode, `./agent --acp`. Never add this to requirements-agent.txt or the Dockerfile;
-# the judged image runs ./agent once per message and does not need it.
-#   pip install --target vendor -r requirements-agent.txt -r requirements-acp.txt
+# Optional Agent Client Protocol support for JetBrains Air.
 agent-client-protocol==0.12.1

@@ -1,4 +1,4 @@
-// One user message: run ./agent (streaming the reply into the panel) → commit the workspace like the harness →
+// One user message: run ./agent (streaming the reply into the panel) → commit agent changes →
 // read the agent's side files → update highlights, Pip, the profile card and the city.
 import * as vscode from 'vscode';
 import * as fs from 'fs';

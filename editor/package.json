@@ -162,7 +162,7 @@
         "groundwork.agentPath": {
           "type": "string",
           "default": "",
-          "description": "Folder that contains the `agent` file (the team repo). Empty means the folder above this extension."
+          "description": "Folder that contains the `agent` file (this repository). Empty means the folder above this extension."
         },
         "groundwork.python": {
           "type": "string",

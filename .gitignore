@@ -11,11 +11,10 @@ editor/dist/
 .venv-old
 .idea
 .env
-.env
-.env
 .env.*
 !.env.example
 *.pem
 *.key
 *.p12
 *.pfx
+.DS_Store
